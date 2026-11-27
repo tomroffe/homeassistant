@@ -1,8 +1,8 @@
-# Heating dashboard (three views: Whole house, Rooms, Dehumidifier)
+# Heating dashboard (four views: Whole house, Rooms, Annex, Dehumidifier)
 # Open the Heating dashboard → pencil → three dots → Raw configuration editor →
 # replace everything with this.
 #
-# Needs: packages/hive_call_for_heat.yaml and the resources /local/heating-dial-card.js?v=4
+# Needs: packages/hive_call_for_heat.yaml and the resources /local/heating-dial-card.js?v=6
 # and /local/dehumidifier-card.js?v=2
 
 title: Heating
@@ -31,7 +31,7 @@ views:
             icon: mdi:chart-line
           - type: custom:heating-stats-card
             boiler_entity: climate.turnuptheheat
-            # outdoor_entity: sensor.annex_parking_sensor_temperature  # check the real entity ID
+            # outdoor_entity: sensor.driveway_motion_sensor_temperature  # annex Hue sensor, confirmed 27 Nov 2026
             hours: 24
             ranges: [6, 24, 72]
             grid_options:
@@ -88,10 +88,120 @@ views:
             history_hours: 24
             # Needed for the heat-loss coefficient. Use the same outdoor sensor
             # you picked in Better Thermostat (check the real entity ID):
-            # outdoor_entity: sensor.annex_parking_sensor_temperature
+            # outdoor_entity: sensor.driveway_motion_sensor_temperature
             min_width_history: 620
             card:
               dial_size: 220
+
+      # Annex rooms: one wall thermostat (in the Annex Office) heats both, so both
+      # dials set the same target. The Bedroom shows its own sensor's temperature.
+      # Listed here, not auto-discovered, so they stay out of the house heating.
+      - type: grid
+        column_span: 4
+        cards:
+          - type: heading
+            heading: Annex
+            icon: mdi:home-floor-a
+          - type: custom:heating-rooms-card
+            history: true
+            history_hours: 24
+            outdoor_entity: sensor.driveway_motion_sensor_temperature # annex-mounted
+            min_width_history: 620
+            card:
+              dial_size: 220
+            rooms:
+              - entity: climate.annex_thermostat
+                name: Annex Office
+                humidity_entity: sensor.desk_temperature_humidity_humidity
+              - entity: climate.annex_thermostat
+                name: Annex Bedroom
+                temperature_entity: sensor.bedroom_temperature_humidity_temperature
+                humidity_entity: sensor.bedroom_temperature_humidity_humidity
+
+  # Annex: its own Sonoff TP-WGZBA wall thermostat (relay to the annex heating),
+  # separate from Hive and the house presets. Not a Better Thermostat room, so
+  # the whole-house dial and binary_sensor.heat_demand ignore it.
+  - title: Annex
+    path: annex
+    icon: mdi:home-floor-a
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Annex heating
+            icon: mdi:home-floor-a
+          - type: custom:heating-dial-card
+            entity: climate.annex_thermostat
+            name: Annex
+            humidity_entity: sensor.annex_average_humidity
+            dial_size: 260
+            controls:
+              - entity: switch.annex_thermostat_open_window
+                name: Open window detection
+                icon: mdi:window-open-variant
+              - entity: switch.annex_thermostat_child_lock
+                name: Child lock
+                icon: mdi:lock-outline
+              - entity: number.annex_thermostat_frost_protection_temperature
+                name: Frost protection
+                icon: mdi:snowflake-thermometer
+            grid_options:
+              columns: full
+          # Auto = the thermostat's own weekly schedule; Heat = hold the dial's target
+          - type: tile
+            entity: climate.annex_thermostat
+            name: Mode
+            icon: mdi:calendar-clock
+            state_content:
+              - hvac_mode
+              - hvac_action
+            features:
+              - type: climate-hvac-modes
+                hvac_modes: ["off", auto, heat]
+            features_position: bottom
+            grid_options:
+              columns: full
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: History
+            icon: mdi:chart-line
+          - type: custom:heating-stats-card
+            entity: climate.annex_thermostat
+            humidity_entity: sensor.annex_average_humidity # thermostat has no humidity (needs card v5)
+            outdoor_entity: sensor.driveway_motion_sensor_temperature # annex-mounted
+            hours: 24
+            ranges: [6, 24, 72]
+            grid_options:
+              columns: full
+          - type: heading
+            heading: Rooms
+            icon: mdi:thermometer
+          - type: tile
+            entity: sensor.desk_temperature_humidity_temperature
+            name: Office
+            icon: mdi:desk
+          - type: tile
+            entity: sensor.desk_temperature_humidity_humidity
+            name: Office humidity
+          - type: tile
+            entity: sensor.bedroom_temperature_humidity_temperature
+            name: Bedroom
+            icon: mdi:bed-outline
+          - type: tile
+            entity: sensor.bedroom_temperature_humidity_humidity
+            name: Bedroom humidity
+          - type: tile
+            entity: sensor.annex_thermostat_local_temperature
+            name: Thermostat
+            icon: mdi:thermostat
+          - type: tile
+            entity: binary_sensor.annex_thermostat_open_window_detected
+            name: Window open
+            icon: mdi:window-open-variant
 
   - title: Dehumidifier
     path: dehumidifier

@@ -1,0 +1,36 @@
+# Annex inside averages  (v1)
+# Save as /config/packages/annex_climate.yaml
+#
+# Mean of the two annex room sensors (Sonoff SNZB-02D on Zigbee2MQTT), the same
+# kind of group sensor as sensor.house_average_temperature / _humidity, which
+# were made in the UI. Used by the second climate-overview-card (Annex).
+#
+# The Annex Thermostat (Sonoff TP-WGZBA wall thermostat) is left out so the
+# average reflects the two rooms; its own reading is on the Heating > Annex tab.
+#
+# Load: Developer tools > YAML > Group entities (reload), or restart.
+
+sensor:
+  - platform: group
+    type: mean
+    name: Annex average temperature
+    unique_id: annex_average_temperature
+    device_class: temperature
+    unit_of_measurement: "°C"
+    state_class: measurement
+    ignore_non_numeric: true # one sensor offline still gives a reading
+    entities:
+      - sensor.desk_temperature_humidity_temperature # Annex Office
+      - sensor.bedroom_temperature_humidity_temperature # Annex Bedroom
+
+  - platform: group
+    type: mean
+    name: Annex average humidity
+    unique_id: annex_average_humidity
+    device_class: humidity
+    unit_of_measurement: "%"
+    state_class: measurement
+    ignore_non_numeric: true
+    entities:
+      - sensor.desk_temperature_humidity_humidity
+      - sensor.bedroom_temperature_humidity_humidity

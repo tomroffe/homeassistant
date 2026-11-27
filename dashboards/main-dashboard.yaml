@@ -1,0 +1,406 @@
+# Main dashboard (House, Appliances, Weather, Annex, Property views)
+# Open the dashboard → pencil → three dots → Raw configuration editor →
+# replace everything with this.
+#
+# Needs these resources (Settings → Dashboards → ⋮ → Resources):
+#   /local/waste-collection-card.js?v=3
+#   /local/climate-overview-card.js?v=1
+#   /local/heating-dial-card.js?v=6
+#   /local/weather-forecast-card.js?v=2
+#   /local/outdoor-sensors-card.js?v=1
+#   /local/air-quality-card.js?v=1
+#   /local/travel-time-card.js?v=1
+#   /local/appliance-dial-card.js?v=6
+#   /local/energy-usage-card.js?v=1
+#   /local/motion-activity-card.js?v=2
+#
+# sensor.nexus_th_4_temperature is the Nexus-TH on the house (rtl-haos). If it
+# shows "Not found" after a battery change, the sensor has probably picked a new
+# radio ID: look up the new entity ID under Settings → Devices.
+
+views:
+  - type: sections
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Household
+            heading_style: title
+            icon: mdi:home-thermometer-outline
+          - type: custom:waste-collection-card
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.waste_collection_schedule_food_waste
+                name: Food Waste
+              - entity: sensor.waste_collection_schedule_garden_waste
+                name: Garden Waste
+              - entity: sensor.waste_collection_schedule_glass
+                name: Glass
+              - entity: sensor.waste_collection_schedule_mixed_recycling
+                name: Mixed recycling
+              - entity: sensor.waste_collection_schedule_non_recyclable_rubbish
+                name: Non-recyclable rubbish
+                color: '#9aa0a6'
+          - type: heading
+            heading: Heating
+            heading_style: title
+            grid_options:
+              rows: auto
+              columns: full
+            icon: mdi:heating-coil
+          - type: custom:heating-dial-card
+            show_name: false
+            boiler_entity: climate.turnuptheheat
+            grid_options:
+              columns: full
+      - type: grid
+        cards:
+          - type: heading
+            heading: House
+            heading_style: title
+            icon: mdi:home-thermometer-outline
+          - type: custom:climate-overview-card
+            inside: sensor.house_average_temperature
+            outside: sensor.nexus_th_4_temperature
+            humidity: sensor.house_average_humidity
+            light: sensor.driveway_motion_sensor_illuminance
+            grid_options:
+              columns: full
+          - type: heading
+            heading: Annex
+            heading_style: title
+            icon: mdi:home-thermometer-outline
+          - type: custom:climate-overview-card
+            inside: sensor.annex_average_temperature
+            outside: sensor.driveway_motion_sensor_temperature
+            humidity: sensor.annex_average_humidity
+            light: sensor.driveway_motion_sensor_illuminance
+            names:
+              inside: Annex inside
+            grid_options:
+              columns: full
+      - type: grid
+        cards:
+          - type: heading
+            heading: Weather
+            heading_style: title
+            grid_options:
+              rows: auto
+              columns: full
+            icon: mdi:weather-hazy
+          - type: custom:weather-forecast-card
+            entity: weather.bergholt_road
+            local:
+              - name: House
+                temperature: sensor.nexus_th_4_temperature
+              - name: Annex
+                icon: mdi:garage-variant
+                temperature: sensor.driveway_motion_sensor_temperature
+          - type: custom:outdoor-sensors-card
+            sensors:
+              - name: House
+                temperature: sensor.nexus_th_4_temperature
+              - name: Annex
+                icon: mdi:garage-variant
+                temperature: sensor.driveway_motion_sensor_temperature
+            reference: sensor.bergholt_road_temperature
+            reference_name: Google
+          - type: heading
+            heading: Travel
+            heading_style: title
+            icon: mdi:train-car
+          - type: custom:travel-time-card
+            entities:
+              - entity: sensor.google_travel_time
+                name: Work
+              - entity: sensor.work_besafety
+                name: BeSafety
+            days: 14
+          - type: heading
+            heading: Energy Usage
+            heading_style: title
+            icon: mdi:electron-framework
+        column_span: 1
+    badges: []
+    max_columns: 4
+    title: House
+    icon: mdi:home-assistant
+    cards: []
+    show_icon_and_title: false
+    header:
+      layout: responsive
+      badges_position: top
+      badges_wrap: wrap
+  - type: sections
+    path: appliances
+    max_columns: 2
+    title: Appliances
+    icon: mdi:washing-machine
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            icon: mdi:washing-machine
+            heading: Appliances
+            heading_style: title
+          - type: custom:appliance-dial-card
+            name: Washing Machine
+            state_entity: select.washing_machine
+            job_entity: sensor.washing_machine_job_state
+            completion_entity: sensor.washing_machine_completion_time
+            color: '#3d8bd9'
+            controls:
+              - entity: select.washing_machine_spin_level
+                name: Spin
+                icon: mdi:autorenew
+                color: '#26c6da'
+              - entity: select.washing_machine_water_temperature
+                name: Water Temp
+                icon: mdi:thermometer-water
+                color: '#ff7043'
+              - entity: select.washing_machine_detergent_dispense_amount
+                name: Detergent
+                icon: mdi:bottle-tonic-outline
+                color: '#66bb6a'
+              - entity: switch.washing_machine_bubble_soak
+                name: Bubble Soak
+                icon: mdi:chart-bubble
+                color: '#ab47bc'
+              - entity: number.washing_machine_rinse_cycles
+                name: Rinse
+                icon: mdi:waves-arrow-up
+                color: '#42a5f5'
+          - type: custom:appliance-dial-card
+            name: Tumble Dryer
+            state_entity: select.tumble_dryer
+            job_entity: sensor.tumble_dryer_job_state
+            completion_entity: sensor.tumble_dryer_completion_time
+            color: '#9c6ade'
+        column_span: 1
+      - type: grid
+        cards:
+          - type: heading
+            heading: Energy Usage
+            heading_style: title
+            icon: mdi:lightning-bolt
+          - type: custom:energy-usage-card
+            title: Appliances
+            entities:
+              - entity: sensor.washing_machine_energy
+                name: Washing Machine
+                color: '#42a5f5'
+              - entity: sensor.tumble_dryer_energy
+                name: Tumble Dryer
+                color: '#9ccc65'
+            range: 30
+  - type: sections
+    max_columns: 2
+    title: Weather
+    path: weather
+    icon: mdi:weather-sunny
+    sections:
+      - type: grid
+        cards:
+          - type: custom:weather-forecast-card
+            entity: weather.bergholt_road
+            local:
+              - name: House
+                temperature: sensor.nexus_th_4_temperature
+              - name: Annex
+                icon: mdi:garage-variant
+                temperature: sensor.driveway_motion_sensor_temperature
+          - type: custom:outdoor-sensors-card
+            sensors:
+              - name: House
+                temperature: sensor.nexus_th_4_temperature
+              - name: Annex
+                icon: mdi:garage-variant
+                temperature: sensor.driveway_motion_sensor_temperature
+            reference: sensor.bergholt_road_temperature
+            reference_name: Google
+            hours: 72
+            ranges: [24, 72, 168]
+      - type: grid
+        cards:
+          - type: custom:air-quality-card
+            prefix: sensor.bergholt_road
+    cards: []
+  - type: sections
+    max_columns: 3
+    title: Annex
+    path: annex
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading_style: title
+            heading: Annex
+            icon: mdi:home-floor-a
+          - show_state: false
+            show_name: false
+            camera_view: auto
+            fit_mode: contain
+            type: picture-entity
+            entity: camera.annex_high_resolution_channel
+            camera_image: camera.annex_high_resolution_channel
+          - type: tile
+            grid_options:
+              columns: full
+              rows: auto
+            entity: light.desk_lamp
+            icon: mdi:desk-lamp
+            vertical: false
+            features:
+              - type: light-color-favorites
+            features_position: bottom
+      # Annex heating: its own wall thermostat (in the office), separate from Hive.
+      # Same cards as Heating dashboard > Annex; needs heating-dial-card.js?v=6.
+      - type: grid
+        cards:
+          - type: heading
+            heading_style: title
+            heading: Heating
+            icon: mdi:radiator
+          - type: custom:heating-dial-card
+            entity: climate.annex_thermostat
+            show_name: false
+            humidity_entity: sensor.annex_average_humidity
+            dial_size: 240
+            grid_options:
+              columns: full
+          - type: tile
+            entity: climate.annex_thermostat
+            name: Mode
+            icon: mdi:calendar-clock
+            state_content:
+              - hvac_mode
+              - hvac_action
+            features:
+              - type: climate-hvac-modes
+                hvac_modes: ["off", auto, heat]
+            features_position: bottom
+            grid_options:
+              columns: full
+          - type: tile
+            entity: sensor.desk_temperature_humidity_temperature
+            name: Office
+            icon: mdi:desk
+          - type: tile
+            entity: sensor.desk_temperature_humidity_humidity
+            name: Office humidity
+          - type: tile
+            entity: sensor.bedroom_temperature_humidity_temperature
+            name: Bedroom
+            icon: mdi:bed-outline
+          - type: tile
+            entity: sensor.bedroom_temperature_humidity_humidity
+            name: Bedroom humidity
+      - type: grid
+        cards:
+          - type: heading
+            heading_style: title
+            heading: Climate
+            icon: mdi:home-thermometer-outline
+          - type: custom:climate-overview-card
+            inside: sensor.annex_average_temperature
+            outside: sensor.driveway_motion_sensor_temperature
+            humidity: sensor.annex_average_humidity
+            light: sensor.driveway_motion_sensor_illuminance
+            names:
+              inside: Annex inside
+            grid_options:
+              columns: full
+          - type: custom:heating-stats-card
+            entity: climate.annex_thermostat
+            humidity_entity: sensor.annex_average_humidity
+            outdoor_entity: sensor.driveway_motion_sensor_temperature
+            hours: 24
+            ranges: [6, 24, 72]
+            grid_options:
+              columns: full
+      - type: grid
+        cards:
+          - type: heading
+            heading_style: title
+            icon: mdi:sun-thermometer-outline
+            heading: Decking Porch Light
+          - type: tile
+            grid_options:
+              rows: auto
+              columns: full
+            entity: light.driveway_floodlight
+            name: Garden Decking
+            icon: mdi:shovel
+            vertical: false
+            features:
+              - type: light-color-favorites
+            features_position: bottom
+      - type: grid
+        cards:
+          - type: heading
+            heading: Sonos
+            heading_style: title
+            icon: mdi:speaker-wireless
+          - type: media-control
+            entity: media_player.annex
+            grid_options:
+              columns: full
+              rows: 3
+    icon: mdi:home-floor-a
+    cards: []
+  - type: sections
+    max_columns: 3
+    title: Property
+    path: property
+    icon: mdi:home-group
+    sections:
+      - type: grid
+        cards:
+          - type: custom:motion-activity-card
+            title: Front door
+            camera_entity: camera.front_door_high_resolution_channel
+            url: https://cloud-key.mothership.sm4rt.io/protect/
+            hours: 24
+            entities:
+              - binary_sensor.front_door_motion
+              - binary_sensor.front_door_person_detected
+            grid_options:
+              columns: full
+        column_span: 1
+      - type: grid
+        cards:
+          - type: custom:motion-activity-card
+            entities:
+              - binary_sensor.parking_motion
+              - binary_sensor.parking_person_detected
+              - binary_sensor.parking_vehicle_detected
+            camera_entity: camera.parking_high_resolution_channel
+            title: Car Park Motion Detection
+            hours: 24
+            url: https://cloud-key.mothership.sm4rt.io/protect/
+            grid_options:
+              columns: full
+          - type: tile
+            grid_options:
+              rows: 2
+              columns: full
+            entity: light.driveway_floodlight
+            name: Parking Floodlight
+            icon: mdi:light-flood-down
+            vertical: false
+            features:
+              - type: light-color-favorites
+            features_position: bottom
+      - type: grid
+        column_span: 1
+        cards:
+          - type: custom:motion-activity-card
+            entity: binary_sensor.back_gate_person_detected
+            camera_entity: camera.back_gate_high_resolution_channel
+            title: Back Gate Motion Detection
+            hours: 24
+            url: https://cloud-key.mothership.sm4rt.io/protect/
+            grid_options:
+              columns: full
+    cards: []

@@ -1,5 +1,5 @@
 /**
- * weather-forecast-card  (v1)
+ * weather-forecast-card  (v2)
  * Same look as climate-overview-card, heating-dial-card and appliance-dial-card.
  *
  * - Hero: condition, temperature, feels like, today's high and low, and a plain
@@ -9,6 +9,8 @@
  * - Hourly graph: temperature coloured by warmth, feels-like dashed, rain chance
  *   bars, condition icons, wind arrows. Hover or drag to read any hour.
  * - Daily list: icon, rain chance, low/high with a range bar on a shared scale.
+ * - On site (v2, optional): readings from your own outdoor sensors under the
+ *   hero, so measured and forecast temperatures sit side by side.
  *
  * Config:
  *   type: custom:weather-forecast-card
@@ -18,6 +20,15 @@
  *   hours: 24
  *   ranges: [12, 24, 48]
  *   view: hourly                   # or daily
+ *   local:                         # optional, your own outdoor sensors
+ *     - name: House
+ *       temperature: sensor.nexus_th_4_temperature
+ *     - name: Annex
+ *       temperature: sensor.annex_parking_sensor_temperature
+ *   hero: local                    # optional, big number from the first local sensor
+ *
+ * Each local sensor's humidity is found on the same device as its temperature
+ * (or set `humidity:`, or `humidity: false`). Also: name, icon.
  *
  * Sensor keys read from <prefix>_<key> when they exist (otherwise the weather
  * entity's own attributes are used): apparent_temperature, atmospheric_pressure,
@@ -26,7 +37,7 @@
  * visibility, wind_direction, wind_gust_speed, wind_speed.
  *
  * Install: copy to /config/www/weather-forecast-card.js and add the resource
- * /local/weather-forecast-card.js?v=1 (type: JavaScript module).
+ * /local/weather-forecast-card.js?v=2 (type: JavaScript module).
  */
 
 const WF_HOUR = 3600000;
@@ -166,6 +177,14 @@ const WF_STYLE = `
   .fill { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
   .now { position: absolute; top: 50%; width: 8px; height: 8px; border-radius: 50%; background: var(--primary-text-color);
     border: 2px solid var(--card-background-color, #1c1c1c); transform: translate(-50%, -50%); }
+  .local { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; padding: 8px 12px; font-size: 13px; }
+  .local[hidden] { display: none; }
+  .l-lbl { font-size: 12px; color: var(--secondary-text-color); }
+  .loc { display: flex; align-items: center; gap: 5px; white-space: nowrap; font-variant-numeric: tabular-nums; border-radius: 6px; }
+  .loc ha-icon { --mdc-icon-size: 16px; color: var(--c); }
+  .loc .n { color: var(--secondary-text-color); }
+  .loc b { font-weight: 500; }
+  .loc small { font-size: 11px; color: var(--secondary-text-color); }
   .msg { padding: 28px 0; text-align: center; font-size: 13px; color: var(--secondary-text-color); }
 `;
 
@@ -184,6 +203,14 @@ class WeatherForecastCard extends HTMLElement {
     const obj = config.entity.split(".")[1];
     this._prefix = String(config.prefix || `sensor.${obj}`).replace(/_$/, "");
     if (!this._prefix.includes(".")) this._prefix = `sensor.${this._prefix}`;
+    const local = Array.isArray(config.local) ? config.local : config.local ? [config.local] : [];
+    this._local = local
+      .map((s, i) => {
+        const o = typeof s === "string" ? { temperature: s } : s || {};
+        return { cfg: o, temperature: o.temperature, icon: o.icon || (i === 0 ? "mdi:home-thermometer-outline" : "mdi:thermometer") };
+      })
+      .filter((s) => s.temperature);
+    this._localReg = undefined;
     if (changed || !this._fc) {
       this._unsubscribe();
       this._fc = { hourly: null, daily: null };
@@ -209,8 +236,9 @@ class WeatherForecastCard extends HTMLElement {
     this._hass = hass;
     if (!this._els) return;
     this._subscribe();
+    this._resolveLocal();
     // Only repaint when something we show has changed
-    const ids = [this._config.entity, "sun.sun", ...WF_KEYS.map((k) => this._sid(k))];
+    const ids = [this._config.entity, "sun.sun", ...WF_KEYS.map((k) => this._sid(k)), ...this._local.flatMap((s) => [s.temperature, s.humidity])];
     const key = ids.map((id) => hass.states[id]);
     if (this._lastKey && key.every((s, i) => s === this._lastKey[i])) return;
     this._lastKey = key;
@@ -277,6 +305,7 @@ class WeatherForecastCard extends HTMLElement {
           </div>
           <div class="summary"><ha-icon></ha-icon><span></span></div>
         </button>
+        <div class="panel local" hidden></div>
         <div class="stats"></div>
         <div class="panel chart">
           <div class="top">
@@ -291,7 +320,7 @@ class WeatherForecastCard extends HTMLElement {
       hero: $(".hero"), disc: $(".hero .disc"), icon: $(".hero .disc ha-icon"), v: $(".h-temp .v"), u: $(".h-temp .u"),
       cond: $(".h-cond"), s1: $(".h-sub.s1"), s2: $(".h-sub.s2"), hi: $(".h-hl .hi"), lo: $(".h-hl .lo"),
       summary: $(".summary"), sumIcon: $(".summary ha-icon"), sumText: $(".summary span"),
-      stats: $(".stats"), views: $(".views"), ranges: $(".ranges"), body: $(".body"),
+      local: $(".local"), stats: $(".stats"), views: $(".views"), ranges: $(".ranges"), body: $(".body"),
     };
     this._els.hero.addEventListener("click", () => this._moreInfo(this._config.entity));
 
@@ -361,6 +390,33 @@ class WeatherForecastCard extends HTMLElement {
 
   _w() {
     return this._hass?.states[this._config.entity];
+  }
+
+  // Name and humidity sensor for each local sensor, from its device
+  _resolveLocal() {
+    const h = this._hass;
+    if (!this._local.length || (this._localReg === h.entities && this._local.every((s) => s.found))) return;
+    this._localReg = h.entities;
+    const reg = h.entities || {};
+    for (const s of this._local) {
+      const c = s.cfg;
+      const dev = reg[s.temperature]?.device_id;
+      const sib = dev ? Object.values(reg).filter((e) => e.device_id === dev).map((e) => e.entity_id) : [];
+      s.humidity =
+        c.humidity === false
+          ? null
+          : c.humidity || sib.find((id) => id.startsWith("sensor.") && h.states[id]?.attributes.device_class === "humidity") || null;
+      const fn = h.states[s.temperature]?.attributes.friendly_name;
+      const dn = dev && (h.devices?.[dev]?.name_by_user || h.devices?.[dev]?.name);
+      s.name = c.name || dn || (fn ? fn.replace(/\s*temperature$/i, "") : s.temperature);
+      s.found = !!h.states[s.temperature];
+    }
+  }
+
+  _localTemp(s) {
+    const st = s && this._hass.states[s.temperature];
+    const v = st ? this._num(st.state) : null;
+    return v == null ? null : { v, u: st.attributes.unit_of_measurement || this._tUnit() };
   }
 
   _num(v) {
@@ -548,7 +604,9 @@ class WeatherForecastCard extends HTMLElement {
     const c = this._cond(w.state, night);
     e.hero.style.setProperty("--c", c.color);
     e.icon.setAttribute("icon", c.icon);
-    const t = this._get("temperature");
+    const svc = this._get("temperature");
+    const mine = this._config.hero === "local" ? this._localTemp(this._local[0]) : null;
+    const t = mine || svc;
     e.v.textContent = t ? this._deg(t.v) : "–";
     e.u.textContent = t?.u || this._tUnit();
     const formatted = typeof h.formatEntityState === "function" ? h.formatEntityState(w) : null;
@@ -556,7 +614,7 @@ class WeatherForecastCard extends HTMLElement {
     const feels = this._get("apparent_temperature");
     const cloud = this._get("cloud_coverage");
     e.s1.textContent = feels ? `Feels like ${this._deg(feels.v)}°` : "";
-    e.s2.textContent = cloud ? `Cloud ${Math.round(cloud.v)}%` : "";
+    e.s2.textContent = [mine && svc ? `Forecast ${this._deg(svc.v)}°` : "", cloud ? `Cloud ${Math.round(cloud.v)}%` : ""].filter(Boolean).join(" · ");
     const [hi, lo] = this._todayHighLow();
     e.hi.textContent = hi != null ? `${this._deg(hi)}°` : "–";
     e.lo.textContent = lo != null ? `${this._deg(lo)}°` : "–";
@@ -567,7 +625,33 @@ class WeatherForecastCard extends HTMLElement {
       e.sumIcon.setAttribute("icon", sum.icon);
       e.sumText.textContent = sum.text;
     }
+    this._paintLocal(svc);
     this._paintStats();
+  }
+
+  _paintLocal(svc) {
+    const el = this._els.local;
+    el.hidden = !this._local.length;
+    if (!this._local.length) return;
+    el.innerHTML = `<span class="l-lbl">On site</span>`;
+    for (const s of this._local) {
+      const t = this._localTemp(s);
+      const hu = s.humidity ? this._num(this._hass.states[s.humidity]?.state) : null;
+      const b = document.createElement("button");
+      b.className = "loc";
+      b.style.setProperty("--c", t ? this._tempColor(t.v) : "var(--disabled-text-color, #888)");
+      b.innerHTML = `<ha-icon></ha-icon><span class="n"></span><b></b><small></small>`;
+      b.querySelector("ha-icon").setAttribute("icon", s.icon);
+      b.querySelector(".n").textContent = s.name || s.temperature;
+      b.querySelector("b").textContent = t ? `${this._fmt(t.v)}°` : "–";
+      b.querySelector("small").textContent = hu != null ? `${Math.round(hu)}%` : "";
+      const d = t && svc ? t.v - svc.v : null;
+      b.title = t
+        ? `${s.name}: ${this._fmt(t.v)}${t.u}${d != null ? ` (${d >= 0 ? "+" : "−"}${this._fmt(Math.abs(d))}° vs forecast)` : ""}`
+        : `${s.name || s.temperature}: unavailable`;
+      b.addEventListener("click", () => this._moreInfo(s.temperature));
+      el.append(b);
+    }
   }
 
   _paintStats() {

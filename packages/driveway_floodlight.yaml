@@ -1,0 +1,248 @@
+# Driveway floodlight on motion  (v1)
+# Save as /config/packages/driveway_floodlight.yaml
+# Requires in configuration.yaml (already there for hive_call_for_heat):
+#   homeassistant:
+#     packages: !include_dir_named packages
+#
+# Devices (Zigbee2MQTT, moved off the annex Hue bridge 27 Nov 2026; IDs confirmed):
+#   Driveway Floodlight     Philips 17435/30/P7 (Hue Discover colour flood)  -> light.driveway_floodlight
+#   Driveway Motion Sensor  Philips 9290030674 (Hue outdoor motion)          -> binary_sensor.driveway_motion_sensor_occupancy
+#                                                                              sensor.driveway_motion_sensor_illuminance
+#
+# Replaces the UI automation "Annex parking floodlight on motion", which used the
+# same two devices through the Hue bridge (light.annex_parking_floodlight,
+# binary_sensor.annex_parking_sensor_motion, sensor.annex_parking_sensor_illuminance).
+# Those entities are gone, so delete that automation once this is installed.
+# Same rules as before: dark = sun down OR under 20 lx, off 3 min after motion.
+#
+# How it behaves:
+#   - Motion while it is dark and the light is off: light on, and the package
+#     remembers that it switched it on (input_boolean.driveway_floodlight_auto_on).
+#   - Motion clears: a timer starts. New motion cancels it. When it finishes,
+#     the light goes off (only if the package switched it on).
+#   - Light switched on by hand (app, dashboard, voice): left alone, no auto-off.
+#   - Light switched off by anything: the flag and timer are cleared.
+#   - "Dark" = the sun is below the horizon, OR the sensor reads under the lux
+#     threshold (dull afternoons, dawn). Darkness is only checked while the light
+#     is off, so the floodlight lighting up the sensor doesn't stop it re-triggering.
+#   - Z2M's lux scale is not the Hue bridge's: at midday it read ~1,200 lx where
+#     the bridge read ~200. 20 lx came from the old automation, so check what the
+#     sensor reads at dusk and adjust input_number.driveway_floodlight_lux.
+#   - The light can show "unknown" until Z2M first reports it, so "off" checks
+#     use "not on".
+#
+# Helpers are tunable from the dashboard. No `initial:` (it would reset them on
+# every restart); driveway_floodlight_startup seeds the defaults on first install.
+# A full restart is needed the first time, to create the helpers.
+
+input_boolean:
+  driveway_floodlight_pause_motion:
+    name: Pause driveway motion light
+    icon: mdi:motion-sensor-off
+  driveway_floodlight_auto_on:
+    name: Driveway floodlight on by motion
+    icon: mdi:robot-outline
+
+input_number:
+  driveway_floodlight_minutes:
+    name: Driveway floodlight on time
+    icon: mdi:timer-outline
+    min: 0 # 0 is the "fresh helper" value; seeded to 3
+    max: 30
+    step: 1
+    unit_of_measurement: min
+  driveway_floodlight_lux:
+    name: Driveway dark below
+    icon: mdi:brightness-5
+    min: 0 # seeded to 20
+    max: 200
+    step: 5
+    unit_of_measurement: lx
+  driveway_floodlight_brightness:
+    name: Driveway floodlight brightness
+    icon: mdi:brightness-percent
+    min: 0 # seeded to 100
+    max: 100
+    step: 5
+    unit_of_measurement: "%"
+
+timer:
+  driveway_floodlight:
+    name: Driveway floodlight off timer
+    icon: mdi:timer-sand
+    restore: true # a timer that ends during a restart still fires `finished` on start
+
+automation:
+  - id: driveway_floodlight_motion_on
+    alias: Driveway floodlight - motion
+    description: Turn the driveway floodlight on when motion is seen in the dark.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.driveway_motion_sensor_occupancy
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.driveway_floodlight_pause_motion
+        state: "off"
+    actions:
+      - action: timer.cancel
+        target:
+          entity_id: timer.driveway_floodlight
+      - if:
+          - condition: template
+            value_template: "{{ not is_state('light.driveway_floodlight', 'on') }}"
+          - condition: template
+            value_template: >-
+              {% set lux = states('sensor.driveway_motion_sensor_illuminance') %}
+              {{ is_state('sun.sun', 'below_horizon')
+                 or (is_number(lux) and lux | float < states('input_number.driveway_floodlight_lux') | float(20)) }}
+        then:
+          # Set the flag first, so a very short motion pulse still starts the timer.
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.driveway_floodlight_auto_on
+          - action: light.turn_on
+            target:
+              entity_id: light.driveway_floodlight
+            data:
+              brightness_pct: "{{ states('input_number.driveway_floodlight_brightness') | int(100) }}"
+              transition: 1
+
+  - id: driveway_floodlight_motion_clear
+    alias: Driveway floodlight - motion cleared
+    description: Start the off timer when motion clears, if motion turned the light on.
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.driveway_motion_sensor_occupancy
+        to: "off"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.driveway_floodlight_auto_on
+        state: "on"
+    actions:
+      - action: timer.start
+        target:
+          entity_id: timer.driveway_floodlight
+        data:
+          duration:
+            minutes: "{{ states('input_number.driveway_floodlight_minutes') | int(3) }}"
+
+  - id: driveway_floodlight_timer_off
+    alias: Driveway floodlight - timer off
+    description: Turn the floodlight off when the timer ends and there is no motion.
+    mode: single
+    triggers:
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.driveway_floodlight
+    conditions:
+      - condition: state
+        entity_id: input_boolean.driveway_floodlight_auto_on
+        state: "on"
+      - condition: not
+        conditions:
+          - condition: state
+            entity_id: binary_sensor.driveway_motion_sensor_occupancy
+            state: "on"
+    actions:
+      - action: light.turn_off
+        target:
+          entity_id: light.driveway_floodlight
+        data:
+          transition: 2
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.driveway_floodlight_auto_on
+
+  - id: driveway_floodlight_turned_off
+    alias: Driveway floodlight - turned off
+    description: Clear the motion flag and timer whenever the light goes off, however it was turned off.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: light.driveway_floodlight
+        to: "off"
+    actions:
+      - action: timer.cancel
+        target:
+          entity_id: timer.driveway_floodlight
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.driveway_floodlight_auto_on
+
+  - id: driveway_floodlight_startup
+    alias: Driveway floodlight - startup
+    description: Seed helper defaults on first install, and tidy up state after a restart.
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+    actions:
+      - delay: 30 # let Zigbee2MQTT publish states first
+      - if:
+          - condition: numeric_state
+            entity_id: input_number.driveway_floodlight_minutes
+            below: 1
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.driveway_floodlight_minutes
+            data:
+              value: 3
+      - if:
+          - condition: numeric_state
+            entity_id: input_number.driveway_floodlight_lux
+            below: 1
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.driveway_floodlight_lux
+            data:
+              value: 20
+      - if:
+          - condition: numeric_state
+            entity_id: input_number.driveway_floodlight_brightness
+            below: 1
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.driveway_floodlight_brightness
+            data:
+              value: 100
+      - choose:
+          # Flag says motion turned it on, but it's off now: clear the flag.
+          - conditions:
+              - condition: state
+                entity_id: input_boolean.driveway_floodlight_auto_on
+                state: "on"
+              - condition: template
+                value_template: "{{ not is_state('light.driveway_floodlight', 'on') }}"
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.driveway_floodlight_auto_on
+          # Motion turned it on, no motion now and no timer running: start one.
+          - conditions:
+              - condition: state
+                entity_id: input_boolean.driveway_floodlight_auto_on
+                state: "on"
+              - condition: state
+                entity_id: light.driveway_floodlight
+                state: "on"
+              - condition: state
+                entity_id: binary_sensor.driveway_motion_sensor_occupancy
+                state: "off"
+              - condition: state
+                entity_id: timer.driveway_floodlight
+                state: idle
+            sequence:
+              - action: timer.start
+                target:
+                  entity_id: timer.driveway_floodlight
+                data:
+                  duration:
+                    minutes: "{{ states('input_number.driveway_floodlight_minutes') | int(3) }}"

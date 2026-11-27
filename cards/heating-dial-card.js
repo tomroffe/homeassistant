@@ -1,5 +1,5 @@
 /**
- * heating-dial-card  (v4)
+ * heating-dial-card  (v6)
  * Companion to appliance-dial-card, with the same thermostat-style look.
  *
  * custom:heating-dial-card
@@ -22,6 +22,13 @@
  *   One room (`entity: climate.<room>`): temperature, target and humidity with
  *   valve-open periods shaded, plus valve time, time on target, warm-up and
  *   cool-down rates, heat-loss coefficient (with `outdoor_entity`) and dew point.
+ *   `humidity_entity` (v5): a humidity sensor for the graph, legend and dew point,
+ *   for climate entities with no current_humidity (e.g. the annex wall thermostat).
+ *   `temperature_entity` (v6, dial and stats): show a room sensor's temperature instead
+ *   of the thermostat's own; target and heating periods still come from `entity`.
+ *   Lets two rooms share one thermostat (Annex Office / Annex Bedroom).
+ *   heating-rooms-card passes each room's humidity_entity / temperature_entity /
+ *   history_card on to that room's history panel (v6).
  *
  * Works with packages/hive_call_for_heat.yaml (v2).
  * Install: copy to /config/www/heating-dial-card.js and add the resource
@@ -830,7 +837,9 @@ class HeatingDialCard extends HTMLElement {
     else if (a.window_open === true) label = "Window open";
     else if (!off && a.hvac_action) label = this._fmtAttr(st, "hvac_action");
 
-    this._dialState = { target, min, max, off, current: num(a.current_temperature) };
+    // temperature_entity (v6): a room sensor to show instead of the thermostat's own reading
+    const current = c.temperature_entity ? num(h.states[c.temperature_entity]?.state) : num(a.current_temperature);
+    this._dialState = { target, min, max, off, current };
     this._paintDial({
       ...this._dialState,
       label,
@@ -1190,6 +1199,10 @@ class HeatingRoomsCard extends HTMLElement {
           hours: c.history_hours || 24,
           ...(c.outdoor_entity ? { outdoor_entity: c.outdoor_entity } : {}),
           ...(c.history_card || {}),
+          // per-room sensor overrides apply to the history panel too (v6)
+          ...(item.humidity_entity ? { humidity_entity: item.humidity_entity } : {}),
+          ...(item.temperature_entity ? { temperature_entity: item.temperature_entity } : {}),
+          ...(item.history_card || {}),
           entity: item.entity,
         });
         this._cards.push(hist);
@@ -1369,7 +1382,7 @@ class HeatingStatsCard extends HTMLElement {
     const start = end - this._hours * HOUR;
     const rooms = this._room ? [] : findRooms(h, c);
     const heatId = c.boiler_entity && h.states[c.boiler_entity] ? c.boiler_entity : c.demand_entity;
-    const ids = (this._room ? [c.entity, c.outdoor_entity] : [...rooms, heatId]).filter((x) => x && h.states[x]);
+    const ids = (this._room ? [c.entity, c.outdoor_entity, c.humidity_entity, c.temperature_entity] : [...rooms, heatId]).filter((x) => x && h.states[x]);
     try {
       const res = ids.length
         ? await h.callWS({
@@ -1488,20 +1501,32 @@ class HeatingStatsCard extends HTMLElement {
     const c = this._config;
     const rs = this._series(res[c.entity]);
     const os = c.outdoor_entity ? this._series(res[c.outdoor_entity]) : [];
+    // humidity_entity: a separate humidity sensor, for climate entities without current_humidity
+    const hs = c.humidity_entity ? this._series(res[c.humidity_entity]) : null;
+    // temperature_entity: a room sensor instead of the thermostat's own reading (target and
+    // heating periods still come from the thermostat)
+    const ts = c.temperature_entity ? this._series(res[c.temperature_entity]) : null;
+    const tAt = (t) => {
+      if (ts) {
+        const te = this._live(this._at(ts, t));
+        return te ? num(te.s) : null;
+      }
+      const e = this._live(this._at(rs, t));
+      return e ? num(e.a.current_temperature) : null;
+    };
     const times = this._sampleTimes(start, end);
     const temp = [], hum = [], target = [], out = [];
     for (const t of times) {
       const e = this._live(this._at(rs, t));
-      temp.push(e ? num(e.a.current_temperature) : null);
-      hum.push(e ? num(e.a.current_humidity) : null);
+      temp.push(tAt(t));
+      if (hs) {
+        const he = this._live(this._at(hs, t));
+        hum.push(he ? num(he.s) : null);
+      } else hum.push(e ? num(e.a.current_humidity) : null);
       target.push(e && e.s !== "off" ? num(e.a.temperature) : null);
       const o = this._live(this._at(os, t));
       out.push(o ? num(o.s) : null);
     }
-    const tAt = (t) => {
-      const e = this._live(this._at(rs, t));
-      return e ? num(e.a.current_temperature) : null;
-    };
 
     // Valve (room) heating periods
     const runs = this._runs(rs, (e) => e.a?.hvac_action === "heating", start, end);
@@ -1698,8 +1723,8 @@ class HeatingStatsCard extends HTMLElement {
     } else if (this._room) {
       const st = h.states[c.entity];
       const a = st?.attributes || {};
-      t = num(a.current_temperature);
-      hum = num(a.current_humidity);
+      t = this._liveTemp(a);
+      hum = this._liveHum(a);
       tgt = st && st.state !== "off" ? num(a.temperature) : null;
       heating = a.hvac_action === "heating";
       when = "Now";
@@ -1756,6 +1781,18 @@ class HeatingStatsCard extends HTMLElement {
     ].join("");
   }
 
+  /** Room humidity now: the humidity_entity sensor if set, else the climate's current_humidity. */
+  _liveHum(attrs) {
+    const c = this._config;
+    return c.humidity_entity ? num(this._hass.states[c.humidity_entity]?.state) : num(attrs?.current_humidity);
+  }
+
+  /** Room temperature now: the temperature_entity sensor if set, else the climate's current_temperature. */
+  _liveTemp(attrs) {
+    const c = this._config;
+    return c.temperature_entity ? num(this._hass.states[c.temperature_entity]?.state) : num(attrs?.current_temperature);
+  }
+
   _dewPoint(t, rh) {
     if (t == null || rh == null || rh <= 0) return null;
     const a = 17.62, b = 243.12;
@@ -1802,7 +1839,7 @@ class HeatingStatsCard extends HTMLElement {
     } else {
       cells.push(this._cell("Temperature", `${this._n(d.tMin)}–${this._n(d.tMax)}°`, `Average ${this._n(d.tAvg)}°`));
     }
-    const dp = this._dewPoint(num(live.current_temperature), num(live.current_humidity));
+    const dp = this._dewPoint(this._liveTemp(live), this._liveHum(live));
     cells.push(
       this._cell(
         "Humidity",

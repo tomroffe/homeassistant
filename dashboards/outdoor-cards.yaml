@@ -1,12 +1,40 @@
-# Card YAML for the weather, air quality and travel cards (paste each card on its own).
+# Card YAML for the weather, outdoor sensors, air quality and travel cards
+# (paste each card on its own).
 # Needs these resources (JavaScript module):
-#   /local/weather-forecast-card.js?v=1
+#   /local/weather-forecast-card.js?v=2
+#   /local/outdoor-sensors-card.js?v=1
 #   /local/air-quality-card.js?v=1
 #   /local/travel-time-card.js?v=1
+#
+# The house sensor is the Nexus-TH on 433 MHz (rtl-haos over MQTT). Humidity,
+# dew point and battery are found from the same device.
 
-# Weather: replaces the 18 Bergholt Road weather tiles
+# Weather: replaces the 18 Bergholt Road weather tiles. `local` adds an
+# "On site" row with the two outdoor sensors under the forecast.
 type: custom:weather-forecast-card
 entity: weather.bergholt_road
+local:
+  - name: House
+    temperature: sensor.nexus_th_4_temperature
+  - name: Annex
+    icon: mdi:garage-variant
+    temperature: sensor.driveway_motion_sensor_temperature
+# hero: local          # big number from the House sensor instead of Google
+---
+# Outdoor sensors: the house and annex sensors side by side, with Google's
+# reading for comparison
+type: custom:outdoor-sensors-card
+sensors:
+  - name: House
+    temperature: sensor.nexus_th_4_temperature
+  - name: Annex
+    icon: mdi:garage-variant
+    temperature: sensor.driveway_motion_sensor_temperature
+reference: sensor.bergholt_road_temperature
+reference_name: Google
+# hours: 24
+# ranges: [24, 72, 168]
+# stale_minutes: 60
 ---
 # Air quality: replaces the 12 Bergholt Road air quality tiles
 type: custom:air-quality-card

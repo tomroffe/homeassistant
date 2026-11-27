@@ -16,7 +16,9 @@ Last updated: 9 November 2026
 | Rooms | Arthurs Bedroom, Kitchen, Library, Living Room, Master Bedroom, Spare Room | BT entities are found automatically by platform `better_thermostat`, so IDs are not hard-coded |
 | Cameras / sensors | UniFi Protect via Cloud Key | Protect UI: `https://cloud-key.mothership.sm4rt.io/protect/` |
 | Bins | Waste Collection Schedule (HACS) | States look like `on Thu, 05.11.2026` |
-| Outdoor sensor | Annex parking sensor (UniFi) | `sensor.annex_parking_sensor_temperature`, `sensor.annex_parking_sensor_illuminance` |
+| Outdoor sensor (annex) | **Hue outdoor motion sensor**, not UniFi (corrected 27 Nov 2026). Was "Annex parking sensor" on the Hue bridge; now "Driveway Motion Sensor" on Zigbee2MQTT | Old `sensor.annex_parking_sensor_*` entities stopped ~12:00 27 Nov 2026 and **no longer exist**. New: `sensor.driveway_motion_sensor_temperature`, `sensor.driveway_motion_sensor_illuminance` (Z2M lux reads ~6× the bridge's), `binary_sensor.driveway_motion_sensor_occupancy`. Dashboard YAML and README switched to the new IDs 27 Nov 2026 (cards are still labelled "Annex"); the example comments inside the card `.js` files still show the old IDs |
+| Outdoor sensor (house) | Nexus-TH 433 MHz temperature/humidity sensor on the main house, channel 1, via the **rtl-haos** bridge over MQTT (added 9 Nov 2026) | `sensor.nexus_th_4_temperature`, `sensor.nexus_th_4_humidity`, `sensor.nexus_th_4_dew_point` (confirmed 9 Nov 2026). The `4` is probably the sensor's radio ID (see section 7). The device also has Battery Low, RSSI/SNR/noise and frequency |
+| Annex Zigbee | Annex Hue bridge removed 27 Nov 2026; its devices now on **Zigbee2MQTT** in HA: Annex Garden Light, Desk Lamp, Desk Remote, Driveway Floodlight (Hue 17435/30/P7), Driveway Motion Sensor (Hue outdoor 9290030674), plus Sonoff SNZB-02D temp/humidity in Bedroom and Desk | Entity IDs follow Z2M friendly names (confirmed via the HA MCP server 27 Nov 2026). `light.annex_parking_floodlight` (Property view tile) is gone; the light is `light.driveway_floodlight`. Old UI automation "Annex parking floodlight on motion" (id 1793618817559) is replaced by `packages/driveway_floodlight.yaml`. HA MCP server: `http://192.168.252.9:8123/api/mcp` with a long-lived token (the `.local` name resolves to an unscoped `fe80::` first, and VS Code needs macOS Local Network permission) |
 | House averages | Existing template/average sensors | `sensor.house_average_temperature`, `sensor.house_average_humidity` |
 
 ---
@@ -38,25 +40,29 @@ Keep README.md's tables (versions, resource URLs) in step with the table below.
 | File | Goes to | Resource URL (bump `?v=` on every change) | Version |
 |---|---|---|---|
 | `cards/appliance-dial-card.js` | `/config/www/` | `/local/appliance-dial-card.js?v=6` | v6 (Tom's original card; the visual template every other card copies) |
-| `cards/heating-dial-card.js` | `/config/www/` | `/local/heating-dial-card.js?v=4` | v4 |
+| `cards/heating-dial-card.js` | `/config/www/` | `/local/heating-dial-card.js?v=6` | v6 (deployed 27 Nov 2026; v4 kept on the Pi as `heating-dial-card.js.v4.bak`) |
 | `cards/waste-collection-card.js` | `/config/www/` | `/local/waste-collection-card.js?v=3` | v3 |
 | `cards/motion-activity-card.js` | `/config/www/` | `/local/motion-activity-card.js?v=2` | v2 |
 | `cards/climate-overview-card.js` | `/config/www/` | `/local/climate-overview-card.js?v=1` | v1 |
-| `cards/weather-forecast-card.js` | `/config/www/` | `/local/weather-forecast-card.js?v=1` | v1 |
+| `cards/weather-forecast-card.js` | `/config/www/` | `/local/weather-forecast-card.js?v=2` | v2 |
+| `cards/outdoor-sensors-card.js` | `/config/www/` | `/local/outdoor-sensors-card.js?v=1` | v1 |
 | `cards/air-quality-card.js` | `/config/www/` | `/local/air-quality-card.js?v=1` | v1 |
 | `cards/travel-time-card.js` | `/config/www/` | `/local/travel-time-card.js?v=1` | v1 |
 | `cards/energy-usage-card.js` | `/config/www/` | `/local/energy-usage-card.js?v=1` | v1 |
 | `cards/dehumidifier-card.js` | `/config/www/` | `/local/dehumidifier-card.js?v=2` | v2 |
 | `cards/lighting-card.js` | `/config/www/` | `/local/lighting-card.js?v=1` | v1 |
+| `dashboards/main-dashboard.yaml` | Main dashboard → Raw configuration editor | n/a | current (copied from HA 9 Nov 2026) |
 | `dashboards/lighting-dashboard.yaml` | Lighting dashboard → Raw configuration editor | n/a | current |
 | `dashboards/dehumidifier-card.yaml` | Card YAML for the landing dehumidifier | n/a | current |
 | `dashboards/heating-dashboard.yaml` | Heating dashboard → Raw configuration editor | n/a | current |
-| `dashboards/outdoor-cards.yaml` | Card YAML for the weather, air quality and travel cards | n/a | current |
+| `dashboards/outdoor-cards.yaml` | Card YAML for the weather, outdoor sensors, air quality and travel cards | n/a | current |
 | `dashboards/energy-card.yaml` | Card YAML for the energy usage card | n/a | current |
 | `dashboards/waste-section.yaml` | Section YAML on the House view | n/a | superseded by the House view YAML, kept for reference |
 | `dashboards/camera-cards.yaml` | Card YAML for the Property view | n/a | superseded by the Property view YAML, kept for reference |
 | `packages/hive_call_for_heat.yaml` | `/config/packages/` | n/a (package) | v2.1 |
 | `packages/travel_time_refresh.yaml` | `/config/packages/` | n/a (package) | v1 |
+| `packages/driveway_floodlight.yaml` | `/config/packages/` | n/a (package) | v1 (installed 27 Nov 2026; old UI automation deleted) |
+| `packages/annex_climate.yaml` | `/config/packages/` | n/a (package) | v1 (installed 27 Nov 2026): `sensor.annex_average_temperature` / `_humidity`, mean of Annex Office + Annex Bedroom SNZB-02D, for the second climate overview card ("Annex inside") on the House view. Each climate card compares with its own building's outdoor sensor: house card `outside: sensor.nexus_th_4_temperature`, annex card `outside: sensor.driveway_motion_sensor_temperature` (both use the driveway sensor for light) |
 
 Resources are added in **Settings → Dashboards → ⋮ → Resources**, type **JavaScript module**. Always change the `?v=` number after replacing a file, or browsers and the phone app keep the old cached copy.
 
@@ -102,7 +108,11 @@ Calibration type: Target Temperature Based. Mode: AI Time Based. Overheating pro
 
 All cards share the look of `appliance-dial-card`: `ha-card` with 12–16 px padding, inner panels `border-radius: 12px` on `color-mix(in srgb, var(--primary-text-color) 6%, transparent)`, 32–40 px round icon badges at 20% colour, theme CSS variables only, tabular numbers, `container-type: inline-size` with container queries for narrow layouts. History comes from the WebSocket `history/history_during_period` (refetch every 5 min), sampled to fixed points; graphs are SVG with `preserveAspectRatio="none"` and `vector-effect: non-scaling-stroke`, with a hover/drag cursor.
 
-### `heating-dial-card.js` (v4): three cards in one file
+### `heating-dial-card.js` (v6): three cards in one file
+
+v6: `temperature_entity` (dial and stats room mode) shows a room sensor's temperature instead of the thermostat's, while target and heating periods still come from `entity`, so two rooms can share one thermostat. `heating-rooms-card` passes each room's `humidity_entity`, `temperature_entity` and `history_card` on to its history panel. Used by the Rooms tab's Annex section (Annex Office = thermostat temp + office humidity; Annex Bedroom = bedroom sensor temp/humidity, same thermostat).
+
+v5: `heating-stats-card` room mode takes `humidity_entity` (graph line, legend, Humidity tile, dew point), for climate entities without `current_humidity` such as the annex wall thermostat. The dial already had `humidity_entity`.
 
 v4: each preset tile has its own colour (Comfort amber, Eco green, Sleep indigo, Away teal, Boost red, Manual purple, Off grey; override with `preset_colors: { eco: "#..." }`), used for the icon and the selected tile. The -/+ rows sit centred in the space under the title, so tiles beside the taller Boost tile line up halfway.
 
@@ -135,12 +145,22 @@ Replaces four tiles and the gauge. Config keys: `inside`, `outside`, `humidity`,
 - One graph: both temperatures on a shared scale, humidity on the right scale, light as a log-scale band along the bottom.
 - Showed "Configuration error" on the phone app only (4 Nov 2026). The code has nothing phone-specific: first suspect is the app's cached frontend (Companion app → Debugging → Reset frontend cache) or a resource URL that is absolute (`http://homeassistant.local…`) instead of `/local/…`.
 
-### `weather-forecast-card.js` (v1)
-For the Google Weather integration (`weather.bergholt_road` + `sensor.bergholt_road_*`). Config: `entity`, optional `prefix` (default `sensor.<weather object id>`), `sensors:` overrides, `hours`, `ranges`, `view: hourly|daily`.
+### `weather-forecast-card.js` (v2)
+For the Google Weather integration (`weather.bergholt_road` + `sensor.bergholt_road_*`). Config: `entity`, optional `prefix` (default `sensor.<weather object id>`), `sensors:` overrides, `hours`, `ranges`, `view: hourly|daily`, `local`, `hero: local`.
+- v2: `local:` (list of `{name, icon, temperature, humidity}` or plain entity IDs) adds an "On site" row under the hero. Humidity is found on the temperature sensor's device. `hero: local` makes the hero number the first local sensor, with Google's value shown as "Forecast"; feels-like, high/low and the graph stay Google's.
 - Forecasts come from the WebSocket subscription `weather/subscribe_forecast` (hourly if `supported_features & 2`, daily if `& 1`), unsubscribed on disconnect.
 - Hero: condition, temperature, feels like, cloud, today's high/low, and a sentence about rain in the next 12 h plus frost risk (≤ 1 °C) in the next 24 h.
 - Six stats: wind (arrow points downwind), rain (thunder ≥ 20 % wins, then current intensity, then 24-h total), UV (level colour, today's peak), humidity + dew point, pressure + 3-h trend (history of the pressure sensor, every 10 min), visibility word.
 - Hourly graph: temperature line coloured by warmth, feels-like dashed, rain-chance bars, icons and wind arrows every few hours. Daily list: shared-scale range bars with today's current dot.
+
+### `outdoor-sensors-card.js` (v1)
+House (Nexus-TH) and annex (UniFi parking sensor) outdoor readings compared. Config: `sensors` (list of `{name, icon, color, temperature, humidity, dew_point, battery}`; only `temperature` required), `reference` (a sensor, e.g. `sensor.bergholt_road_temperature`), `reference_name`, `hours`, `ranges: [24, 72, 168]`, `stale_minutes` (60), `title`.
+- Siblings come from the temperature sensor's `device_id` in `hass.entities`: humidity by `device_class`, dew point by `/dew_?point/` in the ID, battery as a `device_class: battery` binary sensor (on = low) or a % sensor (≤ 15 = low). With no registry entry it falls back to the `sensor.<x>_temperature` object-ID prefix. `false` hides one.
+- "No reading" uses the newest `last_reported`/`last_updated` across every entity on the device, so a steady temperature with a changing RSSI still counts as alive.
+- Tiles: 1-h trend (hidden while stale), humidity + dew point (sensor or Magnus), today's low/high from history since midnight, a condition line (≤ 0 Freezing, ≤ 3 Ground frost possible, temp − dew point ≤ 1 Condensation likely, ≥ 28 Hot).
+- Notes: difference now between the first two sensors, each vs the reference, and time below 0° per sensor in the range (≥ 10 min).
+- One `history_during_period` call for every temperature/humidity entity plus the reference, from min(range start, midnight, now − 2 h), sampled to 168 points; refetch every 5 min. Stats: mean difference (first two sensors), lowest/highest (raw points), mean bias of the first sensor vs the reference.
+- Under 420 px card width: flag text, low/high times and the humidity separator are hidden so the two tiles fit side by side on a phone.
 
 ### `air-quality-card.js` (v1)
 For Google Air Quality (`sensor.bergholt_road_*`). Config: `prefix`, `sensors:` overrides, `hours`, `ranges: [24, 72, 168]`.
@@ -208,11 +228,19 @@ How it works:
 
 **House view** (`House`, sections, 4 columns): Appliances (two appliance dials) | Heating (`heating-dial-card`, `show_name: false`) | Household (waste card, climate overview, energy stats graph, wifi users history) | Weather, media, gateway.
 
+**House view, Weather section** (in `main-dashboard.yaml`): weather forecast card with `local` (House + Annex), then the outdoor sensors card (House, Annex, reference `sensor.bergholt_road_temperature`), then Travel. The Weather view is unchanged (forecast | air quality).
+
+**Weather view** (`bergholt-road/weather`, 27 Nov 2026): forecast card with `local` (House, Annex) and the outdoor sensors card (3 days) | air quality.
+
+**Annex view** (`bergholt-road/annex`, 27 Nov 2026): Annex (camera, desk lamp) | Heating (annex thermostat dial, Mode tile, Office/Bedroom temperature and humidity tiles) | Climate (annex climate overview, annex heating-stats-card) | Decking Porch Light | Sonos. The Garden Decking tile points at `light.driveway_floodlight` (set by Tom in the UI); the decking light itself is `light.annex_garden_light`, so this is probably a mistake — asked, not changed.
+
 **Lighting dashboard** (from `lighting-dashboard.yaml`, suggested URL `dashboard-lighting`): one panel view with `custom:lighting-card` at full width. Replaces the auto-generated Lights dashboard.
 
 **Heating dashboard** (URL `dashboard-heating`, from `heating-dashboard.yaml`):
 - *Whole house* (2 columns): house dial | History stats card, then Boiler tiles (Hive, Rooms calling, Pause boiler control), then the Dehumidifier heading and `dehumidifier-card` (name "Landing").
-- *Rooms*: `heating-rooms-card` with `history: true`. **TODO:** set `outdoor_entity: sensor.annex_parking_sensor_temperature` (confirmed to exist) to enable the heat-loss figures.
+- *Rooms*: `heating-rooms-card` with `history: true`. **TODO:** set `outdoor_entity: sensor.driveway_motion_sensor_temperature` (the annex sensor; the old `annex_parking` ID is gone) to enable the heat-loss figures.
+- *Rooms* also has an **Annex** section (second `heating-rooms-card` with an explicit `rooms:` list, so the annex stays out of house auto-discovery and heat demand). The Annex Thermostat's area is Annex Office (set by Tom 27 Nov 2026).
+- *Annex* (path `annex`, 2 columns, added 27 Nov 2026): `heating-dial-card` room mode on `climate.annex_thermostat` (Sonoff TP-WGZBA wall thermostat with relay to the annex heating; own weekly schedule in `auto`; not part of Hive / house presets / heat_demand) with humidity from `sensor.annex_average_humidity` and control tiles (open window, child lock, frost protection), a Mode tile (off/auto/heat) | `heating-stats-card` room mode with the annex-mounted outdoor sensor, then tiles for Office, Bedroom, thermostat temperature and window-open.
 - *Dehumidifier* (path `dehumidifier`, 2 columns): `dehumidifier-card` with `history: false`, `dial_size: 280` | the same card with `show_controls: false` (72 h, ranges 24/72/168 h), then Diagnostics tiles for the four fault binary sensors.
 
 **Property view** (`property`): motion activity cards for
@@ -232,6 +260,7 @@ How it works:
 - **No `initial:` on helpers,** because it would reset them every restart; the seed automation handles first install instead.
 - **Debounced −/+** (1 s dial, 0.7 s tiles) so rapid taps send one change.
 - **Dew point from the inside temperature** on the overview, and the room's own temperature in room panels.
+- **Two outdoor sensors, compared rather than averaged.** The house sensor (Nexus-TH) and annex sensor (parking) read differently because of where they're mounted (wall warmth, sun, shelter), so the outdoor sensors card shows both and their bias against Google rather than merging them. The weather card keeps Google as the hero by default so feels-like, high/low and the graph stay consistent.
 
 ## 7. Gotchas already hit
 
@@ -239,6 +268,8 @@ How it works:
 - "Entity not found" on helpers means the package was not loaded: wrong folder, duplicate `homeassistant:` key, or no full restart.
 - Dashboard URLs need a hyphen (`dashboard-heating`).
 - New helpers need a full restart the first time, not just a YAML reload.
+- The Nexus-TH reported **Battery Low = Low** on the day it was added (9 Nov 2026). Either the batteries really are low, or the bridge maps rtl_433's `battery_ok` (1 = OK) straight to a `battery` binary sensor and inverts it. Check the raw `battery_ok` in the rtl-haos/rtl_433 output before buying batteries; if it is inverted, set `battery: false` on the card until the bridge is fixed.
+- Cheap 433 MHz sensors like the Nexus often pick a new random ID when the batteries are changed. If rtl-haos keys the device on that ID, a battery swap creates a new device with new entity IDs, and the cards show "Not found" until the YAML is updated.
 
 ## 8. Testing approach
 
@@ -246,7 +277,7 @@ Cards are tested outside HA with a plain HTML page, stub `ha-card`/`ha-icon` ele
 
 ## 9. Open items / ideas
 
-- Set `outdoor_entity` on the Rooms view (see section 5).
+- Set `outdoor_entity` on the Rooms view (see section 5). The house-mounted Nexus-TH may be the better choice for heat-loss figures now that it exists.
 - Check whether the front door doorbell is `event.front_door_doorbell` and add it to the front door card.
 - Offered but not built: evening bin reminder notification listing the bins due tomorrow.
 - Possible: per-room schedules (weekday/weekend) driving the house preset; presence-based Away.

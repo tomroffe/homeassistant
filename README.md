@@ -37,11 +37,12 @@ MEMORY.md     background, decisions and gotchas
 | Card | File | Resource URL | Dashboard YAML | Needs |
 |---|---|---|---|---|
 | Appliance dial | `cards/appliance-dial-card.js` | `/local/appliance-dial-card.js?v=6` | (House view) | Washing machine / dryer integration |
-| Heating dial, rooms and stats | `cards/heating-dial-card.js` | `/local/heating-dial-card.js?v=4` | `dashboards/heating-dashboard.yaml` | `packages/hive_call_for_heat.yaml`, Better Thermostat, Hive |
+| Heating dial, rooms and stats | `cards/heating-dial-card.js` | `/local/heating-dial-card.js?v=6` | `dashboards/heating-dashboard.yaml` | `packages/hive_call_for_heat.yaml`, Better Thermostat, Hive |
 | Waste collection | `cards/waste-collection-card.js` | `/local/waste-collection-card.js?v=3` | `dashboards/waste-section.yaml` | Waste Collection Schedule |
 | Motion activity | `cards/motion-activity-card.js` | `/local/motion-activity-card.js?v=2` | `dashboards/camera-cards.yaml` | UniFi Protect |
 | Climate overview | `cards/climate-overview-card.js` | `/local/climate-overview-card.js?v=1` | (House view) | Temperature, humidity and lux sensors |
-| Weather forecast | `cards/weather-forecast-card.js` | `/local/weather-forecast-card.js?v=1` | `dashboards/outdoor-cards.yaml` | Google Weather |
+| Weather forecast | `cards/weather-forecast-card.js` | `/local/weather-forecast-card.js?v=2` | `dashboards/outdoor-cards.yaml` | Google Weather |
+| Outdoor sensors | `cards/outdoor-sensors-card.js` | `/local/outdoor-sensors-card.js?v=1` | `dashboards/outdoor-cards.yaml` | Outdoor temperature sensors (house Nexus-TH, annex parking sensor) |
 | Air quality | `cards/air-quality-card.js` | `/local/air-quality-card.js?v=1` | `dashboards/outdoor-cards.yaml` | Google Air Quality |
 | Travel time | `cards/travel-time-card.js` | `/local/travel-time-card.js?v=1` | `dashboards/outdoor-cards.yaml` | Google Maps Travel Time, `packages/travel_time_refresh.yaml` |
 | Energy usage | `cards/energy-usage-card.js` | `/local/energy-usage-card.js?v=1` | `dashboards/energy-card.yaml` | Energy sensors with long-term statistics |
@@ -52,6 +53,8 @@ MEMORY.md     background, decisions and gotchas
 |---|---|---|
 | Hive call for heat | `packages/hive_call_for_heat.yaml` | Fires the boiler when any room needs heat; whole-house presets and Boost |
 | Travel time refresh | `packages/travel_time_refresh.yaml` | Refreshes the travel sensors every 15 min, 06:00–20:00, to stay in Google's free tier |
+| Annex climate | `packages/annex_climate.yaml` | Annex average temperature and humidity (office + bedroom sensors) for the Annex climate overview card |
+| Driveway floodlight | `packages/driveway_floodlight.yaml` | Driveway floodlight on with motion after dark, off a few minutes after motion clears (Zigbee2MQTT) |
 
 ## Requirements
 
@@ -63,6 +66,7 @@ MEMORY.md     background, decisions and gotchas
   - **UniFi Protect** (core) for cameras and detections
   - **Google Weather**, **Google Air Quality** and **Google Maps Travel Time** (core)
     for the outdoor cards
+  - **MQTT** with the **rtl-haos** bridge for the Nexus-TH 433 MHz sensor on the house
 - A way to copy files into `/config`: the **File editor** or **Samba share** add-on,
   or SSH. In File editor, `/config` is shown as `/homeassistant`.
 
@@ -193,9 +197,9 @@ graph combines them all.
 ```yaml
 type: custom:climate-overview-card
 inside: sensor.house_average_temperature
-outside: sensor.annex_parking_sensor_temperature
+outside: sensor.driveway_motion_sensor_temperature
 humidity: sensor.house_average_humidity
-light: sensor.annex_parking_sensor_illuminance
+light: sensor.driveway_motion_sensor_illuminance
 ```
 
 ### Weather forecast (`custom:weather-forecast-card`)
@@ -206,13 +210,55 @@ graph shows temperature coloured by warmth, feels-like, rain-chance bars, and ic
 and wind arrows. The daily view shows range bars. It reads `sensor.<prefix>_*`
 sensors when they exist, otherwise the weather entity's own attributes.
 
+With `local`, an **On site** row under the hero shows your own outdoor sensors
+(temperature and humidity) next to Google's figures. Tap one for its history.
+`hero: local` puts the first local sensor's temperature in the hero instead, with
+Google's figure as "Forecast" beside it. "Feels like" is still Google's.
+
 ```yaml
 type: custom:weather-forecast-card
 entity: weather.bergholt_road
 # prefix: sensor.bergholt_road   # default: sensor.<weather object id>
 # hours: 24
 # view: hourly                   # or daily
+# local:                         # your own outdoor sensors
+#   - name: House
+#     temperature: sensor.nexus_th_4_temperature
+#   - name: Annex
+#     temperature: sensor.driveway_motion_sensor_temperature
+# hero: local
 ```
+
+### Outdoor sensors (`custom:outdoor-sensors-card`)
+
+The house and annex outdoor sensors side by side. Each tile shows the temperature
+with its 1-hour trend, humidity and dew point, and today's low and high. It also
+warns about freezing, ground frost (3° or below) and condensation (within 1° of the
+dew point). A red flag shows a low battery, and an amber one shows how long since
+the last reading (after `stale_minutes`, default 60). Notes underneath say how
+the two sensors compare, how they compare with Google, and how long it was below
+0° in the range. The graph shows each sensor's temperature (solid) and humidity
+(dashed), with Google's reading dotted. Below it are the average difference, the
+lowest and highest readings, and how far the first sensor reads from Google on
+average.
+
+```yaml
+type: custom:outdoor-sensors-card
+sensors:
+  - name: House
+    temperature: sensor.nexus_th_4_temperature
+  - name: Annex
+    icon: mdi:garage-variant
+    temperature: sensor.driveway_motion_sensor_temperature
+reference: sensor.bergholt_road_temperature   # optional
+reference_name: Google
+# ranges: [24, 72, 168]
+# stale_minutes: 60
+```
+
+Only `temperature` is needed per sensor. Humidity, dew point and battery come from
+the same device. To override one, set it to an entity (`humidity:`,
+`dew_point:`, `battery:`); to hide it, set it to `false`.
 
 ### Air quality (`custom:air-quality-card`)
 
@@ -360,10 +406,11 @@ Groups are worked out like this:
 
 | File | How to use it |
 |---|---|
+| `dashboards/main-dashboard.yaml` | The main dashboard (House, Appliances, Weather, Annex, Property). Open it → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. The House view's Weather section has the forecast (with the On site row) and the outdoor sensors card. |
 | `dashboards/lighting-dashboard.yaml` | Create a dashboard (e.g. URL `dashboard-lighting`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. One panel view with the lighting card at full width. |
 | `dashboards/dehumidifier-card.yaml` | One **Manual** card. The heating dashboard also includes it, under Boiler and in its Dehumidifier view. |
 | `dashboards/heating-dashboard.yaml` | Create a dashboard (URL must contain a hyphen, e.g. `dashboard-heating`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. |
-| `dashboards/outdoor-cards.yaml` | Three cards separated by `---`. Paste each one as a **Manual** card. |
+| `dashboards/outdoor-cards.yaml` | Four cards separated by `---` (weather, outdoor sensors, air quality, travel). Paste each one as a **Manual** card. |
 | `dashboards/energy-card.yaml` | One **Manual** card. Replaces the statistics graph for the washing machine and dryer. |
 | `dashboards/waste-section.yaml` | A section for the House view (Edit section → ⋮ → Edit in YAML). Kept for reference; the House view YAML now includes it. |
 | `dashboards/camera-cards.yaml` | Two cards for the Property view. Kept for reference; the Property view YAML now includes them. |
@@ -399,6 +446,27 @@ sensors every 15 minutes from 06:00 to 20:00 instead, about 1,700 a month each.
 
 To change the hours or the interval, edit `minutes: "/15"` and the `after`/`before`
 times.
+
+### `packages/driveway_floodlight.yaml` (v1)
+
+Replaces the Hue bridge's motion behaviour now that the driveway devices are on
+Zigbee2MQTT. Uses `light.driveway_floodlight`,
+`binary_sensor.driveway_motion_sensor_occupancy` and
+`sensor.driveway_motion_sensor_illuminance` (confirmed 27 Nov 2026). It replaces the
+UI automation "Annex parking floodlight on motion", which drove the same devices
+through the Hue bridge; delete that automation after installing.
+
+- Motion while dark (sun below the horizon, or illuminance below the threshold) and
+  the light is not on: the light turns on.
+- Motion clears: a timer starts, and new motion cancels it. When it ends, the light
+  turns off, but only if motion turned it on. A light switched on by hand stays on.
+- Helpers: `input_number.driveway_floodlight_minutes` (default 3),
+  `input_number.driveway_floodlight_lux` (default 20 lx; Zigbee2MQTT's lux scale differs
+  from the Hue bridge's, so check it at dusk),
+  `input_number.driveway_floodlight_brightness` (default 100 %) and
+  `input_boolean.driveway_floodlight_pause_motion`.
+- Install as in [Installing a package](#installing-a-package); a full restart is needed
+  the first time.
 
 ## Updating
 

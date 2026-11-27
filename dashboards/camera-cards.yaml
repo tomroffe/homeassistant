@@ -20,7 +20,7 @@ grid_options:
 # Car park: replaces the history graph card
 type: custom:motion-activity-card
 title: Car Park Motion Detection
-entity: binary_sensor.annex_parking_sensor_motion
+entity: binary_sensor.driveway_motion_sensor_occupancy
 url: https://cloud-key.mothership.sm4rt.io/protect/
 hours: 24
 grid_options:
