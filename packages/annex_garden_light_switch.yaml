@@ -1,0 +1,52 @@
+# Annex garden light wall switch  (v1)
+# Save as /config/packages/annex_garden_light_switch.yaml
+# Requires in configuration.yaml (already there for hive_call_for_heat):
+#   homeassistant:
+#     packages: !include_dir_named packages
+#
+# Devices (IDs confirmed 30 Nov 2026, both on Zigbee2MQTT):
+#   Annex Garden Light         -> light.annex_garden_light   (Hue colour bulb)
+#   Annex Garden Light Switch  -> switch.annex_garden_light_switch
+#     SONOFF ZBMINIR2 behind the wall switch. Its relay powers the Hue bulb.
+#
+# The ZBMINIR2 is in Detach relay mode with External trigger mode "edge", so
+# flipping the wall switch does not touch the relay (the bulb keeps power and
+# stays on the Zigbee network). Zigbee2MQTT publishes `toggle` on
+#   zigbee2mqtt/Annex Garden Light Switch/action
+# for every flip, up or down (confirmed in the Z2M log 30 Nov 2026), and this
+# package turns that into a toggle of the Hue bulb.
+#
+# Z2M 2.x makes no action entity, so this listens to MQTT directly. The
+# topic uses the Z2M friendly name: rename the device in Z2M and this needs
+# changing too.
+#
+# If the relay has been switched off (dashboard, power cut with a different
+# power-on behaviour), the bulb has no power and can't be toggled; a flip then
+# turns the relay back on and the bulb comes up at its own power-on default.
+# Load without a restart: Developer tools → YAML → reload Automations.
+
+automation:
+  - id: annex_garden_light_wall_switch
+    alias: Annex garden light - wall switch
+    description: >-
+      Toggle the Annex Garden Light (Hue) when the wall switch on the detached
+      ZBMINIR2 is flipped.
+    mode: queued
+    max: 3
+    triggers:
+      - trigger: mqtt
+        topic: zigbee2mqtt/Annex Garden Light Switch/action
+        payload: toggle
+    actions:
+      - if:
+          - condition: state
+            entity_id: switch.annex_garden_light_switch
+            state: "off"
+        then:
+          - action: switch.turn_on
+            target:
+              entity_id: switch.annex_garden_light_switch
+        else:
+          - action: light.toggle
+            target:
+              entity_id: light.annex_garden_light

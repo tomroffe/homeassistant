@@ -1,0 +1,24 @@
+# Christmas lights  (v1)
+# Save as /config/packages/christmas_lights.yaml
+# Requires in configuration.yaml (already there for hive_call_for_heat):
+#   homeassistant:
+#     packages: !include_dir_named packages
+#
+# One switch for every smart plug with Christmas lights in it.
+# Devices (IDs confirmed 28 Nov 2026):
+#   switch.annex_christmas_star_light   - Hue smart plug UK (Zigbee2MQTT), Annex Office
+#   switch.kitchen_smart_socket         - Hue LOM009 (ZHA), Kitchen
+#   switch.library_christmas_star_light - Hue LOM009 (ZHA), Library
+#
+# switch.christmas_lights is on while any plug is on; turning it on or off
+# switches them all. Add a plug to `entities` to include it.
+# Load without a restart: Developer tools → YAML → reload Group entities.
+
+switch:
+  - platform: group
+    name: Christmas lights
+    unique_id: christmas_lights
+    entities:
+      - switch.annex_christmas_star_light
+      - switch.kitchen_smart_socket
+      - switch.library_christmas_star_light

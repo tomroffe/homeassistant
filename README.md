@@ -37,9 +37,9 @@ MEMORY.md     background, decisions and gotchas
 | Card | File | Resource URL | Dashboard YAML | Needs |
 |---|---|---|---|---|
 | Appliance dial | `cards/appliance-dial-card.js` | `/local/appliance-dial-card.js?v=6` | (House view) | Washing machine / dryer integration |
-| Heating dial, rooms and stats | `cards/heating-dial-card.js` | `/local/heating-dial-card.js?v=6` | `dashboards/heating-dashboard.yaml` | `packages/hive_call_for_heat.yaml`, Better Thermostat, Hive |
+| Heating dial, rooms and stats | `cards/heating-dial-card.js` | `/local/heating-dial-card.js?v=10` | `dashboards/heating-dashboard.yaml` | `packages/hive_call_for_heat.yaml`, Better Thermostat, Hive |
 | Waste collection | `cards/waste-collection-card.js` | `/local/waste-collection-card.js?v=3` | `dashboards/waste-section.yaml` | Waste Collection Schedule |
-| Motion activity | `cards/motion-activity-card.js` | `/local/motion-activity-card.js?v=2` | `dashboards/camera-cards.yaml` | UniFi Protect |
+| Motion activity | `cards/motion-activity-card.js` | `/local/motion-activity-card.js?v=3` | `dashboards/camera-cards.yaml` | UniFi Protect |
 | Climate overview | `cards/climate-overview-card.js` | `/local/climate-overview-card.js?v=1` | (House view) | Temperature, humidity and lux sensors |
 | Weather forecast | `cards/weather-forecast-card.js` | `/local/weather-forecast-card.js?v=2` | `dashboards/outdoor-cards.yaml` | Google Weather |
 | Outdoor sensors | `cards/outdoor-sensors-card.js` | `/local/outdoor-sensors-card.js?v=1` | `dashboards/outdoor-cards.yaml` | Outdoor temperature sensors (house Nexus-TH, annex parking sensor) |
@@ -47,7 +47,8 @@ MEMORY.md     background, decisions and gotchas
 | Travel time | `cards/travel-time-card.js` | `/local/travel-time-card.js?v=1` | `dashboards/outdoor-cards.yaml` | Google Maps Travel Time, `packages/travel_time_refresh.yaml` |
 | Energy usage | `cards/energy-usage-card.js` | `/local/energy-usage-card.js?v=1` | `dashboards/energy-card.yaml` | Energy sensors with long-term statistics |
 | Dehumidifier | `cards/dehumidifier-card.js` | `/local/dehumidifier-card.js?v=2` | `dashboards/dehumidifier-card.yaml` | A `humidifier.*` entity (Tuya Arete Two here) |
-| Lighting | `cards/lighting-card.js` | `/local/lighting-card.js?v=1` | `dashboards/lighting-dashboard.yaml` | Lights assigned to areas (and areas to floors) |
+| Lighting | `cards/lighting-card.js` | `/local/lighting-card.js?v=2` | `dashboards/lighting-dashboard.yaml` | Lights assigned to areas (and areas to floors) |
+| Fuel prices | `cards/fuel-prices-card.js` | `/local/fuel-prices-card.js?v=1` | `dashboards/fuel-dashboard.yaml` | Fuel Prices (HACS, `fuel_prices`) |
 
 | Package | File | What it does |
 |---|---|---|
@@ -55,6 +56,9 @@ MEMORY.md     background, decisions and gotchas
 | Travel time refresh | `packages/travel_time_refresh.yaml` | Refreshes the travel sensors every 15 min, 06:00–20:00, to stay in Google's free tier |
 | Annex climate | `packages/annex_climate.yaml` | Annex average temperature and humidity (office + bedroom sensors) for the Annex climate overview card |
 | Driveway floodlight | `packages/driveway_floodlight.yaml` | Driveway floodlight on with motion after dark, off a few minutes after motion clears (Zigbee2MQTT) |
+| Christmas lights | `packages/christmas_lights.yaml` | `switch.christmas_lights`: one switch for the Annex, Kitchen and Library smart plugs with Christmas lights in |
+| Standing lamp | `packages/standing_lamp.yaml` | `light.standing_lamp`: the Kitchen standing lamp's three Hue bulbs as one light |
+| Annex garden light switch | `packages/annex_garden_light_switch.yaml` | The Annex garden wall switch (Sonoff ZBMINIR2 in detach relay mode) toggles the Hue bulb `light.annex_garden_light` |
 
 ## Requirements
 
@@ -67,6 +71,8 @@ MEMORY.md     background, decisions and gotchas
   - **Google Weather**, **Google Air Quality** and **Google Maps Travel Time** (core)
     for the outdoor cards
   - **MQTT** with the **rtl-haos** bridge for the Nexus-TH 433 MHz sensor on the house
+  - **Fuel Prices** (HACS) for the fuel card: one sensor per station, prices from the
+    UK Fuel Finder scheme
 - A way to copy files into `/config`: the **File editor** or **Samba share** add-on,
   or SSH. In File editor, `/config` is shown as `/homeassistant`.
 
@@ -184,6 +190,18 @@ hours: 24
 entities:
   - binary_sensor.front_door_motion
   - binary_sensor.front_door_person_detected
+```
+
+`lights:` adds the lights (or switches) the detections turn on. Each gets its own
+row under the detections, a count of times it came on, and chips in the recent list,
+so you can see which detections lit it. Lights never count as a detection: the status
+line just adds "Floodlight on". The car park and back gate cards in
+`dashboards/main-dashboard.yaml` use it:
+
+```yaml
+lights:
+  - entity: light.driveway_floodlight
+    name: Floodlight
 ```
 
 The front door and car park cards are in `dashboards/camera-cards.yaml`.
@@ -402,12 +420,52 @@ Groups are worked out like this:
   tune button on that floor's header.
 - Any other group is shown as an ordinary tile under **Other**.
 
+### Fuel prices (`custom:fuel-prices-card`)
+
+Local petrol and diesel prices from the Fuel Prices integration. It finds every
+station sensor by itself (state = station name, prices in `available_fuels`).
+
+- **Fuel picker**, distance filter (`radii`, plus All) and **Open now**. The choices
+  are remembered on each device.
+- **Four tiles**: Cheapest, Closest, **Best value** and Average. Best value is the
+  fill-up plus the fuel burnt driving there and back, compared with filling at the
+  closest station. The Average tile shows the range, the spread per tank, and how
+  supermarkets compare.
+- **Price against distance**: every station as a dot. The dashed green line is
+  break-even with the closest station; anything below it saves money even after
+  the drive.
+- **Price trend**: cheapest, average, closest and the open station over the last
+  `history_days`, from the recorder. It fills in as prices change.
+- **Station list**, sorted by price, distance or value. Each row shows open or
+  closed now, the gap to the cheapest, and the last price change. Tap a row for
+  every fuel it sells with its rank and age, the cost breakdown, this week's
+  opening hours, amenities, phone and directions.
+- Prices older than `stale_days` are faded, flagged and left out of the tiles.
+
+```yaml
+type: custom:fuel-prices-card
+fuel: E10                 # E10, E5, B7, SDV (premium diesel), HVO
+home: zone.home
+radii: [3, 10]
+tank: 50                  # litres
+mpg: 45                   # or l_per_100km: 6.3
+road_factor: 1.3          # road distance ÷ straight-line distance
+stale_days: 7
+history_days: 10
+# fuels: [E10, B7]        # limit and order the fuel picker
+# entities: [...]         # instead of finding every station
+# exclude: [sensor.x]
+# unit: km                # default mi in the UK
+# title: false            # hide the title
+```
+
 ## Dashboards
 
 | File | How to use it |
 |---|---|
 | `dashboards/main-dashboard.yaml` | The main dashboard (House, Appliances, Weather, Annex, Property). Open it → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. The House view's Weather section has the forecast (with the On site row) and the outdoor sensors card. |
-| `dashboards/lighting-dashboard.yaml` | Create a dashboard (e.g. URL `dashboard-lighting`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. One panel view with the lighting card at full width. |
+| `dashboards/lighting-dashboard.yaml` | Create a dashboard (e.g. URL `dashboard-lighting`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. Three panel tabs, each the lighting card filtered: **House** (Ground and First floor, plus lights with no area), **Annex** (the Annex floor, plus the Christmas star plug) and **Outside** (Front door, Front garden, Alleyway, Driveway, Garden). |
+| `dashboards/fuel-dashboard.yaml` | Create a dashboard (title Fuel, icon `mdi:gas-station`, URL `dashboard-fuel`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. One panel view with the fuel prices card. |
 | `dashboards/dehumidifier-card.yaml` | One **Manual** card. The heating dashboard also includes it, under Boiler and in its Dehumidifier view. |
 | `dashboards/heating-dashboard.yaml` | Create a dashboard (URL must contain a hyphen, e.g. `dashboard-heating`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. |
 | `dashboards/outdoor-cards.yaml` | Four cards separated by `---` (weather, outdoor sensors, air quality, travel). Paste each one as a **Manual** card. |
@@ -467,6 +525,22 @@ through the Hue bridge; delete that automation after installing.
   `input_boolean.driveway_floodlight_pause_motion`.
 - Install as in [Installing a package](#installing-a-package); a full restart is needed
   the first time.
+
+### `packages/annex_garden_light_switch.yaml` (v1)
+
+The Annex garden wall switch is wired to a Sonoff ZBMINIR2
+(`switch.annex_garden_light_switch`, Zigbee2MQTT), whose relay powers the Hue bulb
+`light.annex_garden_light`. The ZBMINIR2 is in **Detach relay mode** with External
+trigger mode **edge**, so the relay stays on and the bulb keeps its power. Each flip
+of the wall switch makes Zigbee2MQTT publish `toggle` on
+`zigbee2mqtt/Annex Garden Light Switch/action`, and the package toggles the bulb.
+
+- Zigbee2MQTT 2.x creates no action entity for this, so the package uses an MQTT
+  trigger on the friendly-name topic. If you rename the device in Zigbee2MQTT, change
+  the topic too.
+- If the relay is off, the bulb has no power. A flip then turns the relay back on.
+- Install as in [Installing a package](#installing-a-package), then reload Automations
+  (no restart needed).
 
 ## Updating
 

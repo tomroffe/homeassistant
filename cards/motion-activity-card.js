@@ -1,5 +1,5 @@
 /**
- * motion-activity-card  (v2)
+ * motion-activity-card  (v3)
  * Same look as heating-dial-card and waste-collection-card.
  *
  * Shows UniFi Protect (or any) detections as activity instead of a thin timeline:
@@ -9,6 +9,9 @@
  * - Several sensors (motion, person, vehicle, doorbell…): a count per type and an
  *   hour-by-hour heat strip for each, so person detections aren't lost inside motion.
  * - Recent detections as chips, coloured by type.
+ * - Optional lights (or switches) the detections turn on, drawn as extra rows
+ *   under the detections so you can see which detections lit them. They never
+ *   count as a detection: the status just adds "Floodlight on".
  * - Optional button that opens a link, e.g. UniFi Protect.
  *
  * Config:
@@ -21,6 +24,9 @@
  *     - entity: binary_sensor.front_door_person_detected
  *       name: Person
  *     - event.front_door_doorbell                               # event entities count each press
+ *   lights:                      # optional, same forms as entities
+ *     - entity: light.porch
+ *       name: Porch light
  *   hours: 24
  *   bucket_minutes: 60           # default 60, or 30 when hours <= 12
  *   recent: 8
@@ -28,7 +34,7 @@
  *   url_label: Open Protect
  *
  * Install: copy to /config/www/motion-activity-card.js and add the resource
- * /local/motion-activity-card.js?v=2 (type: JavaScript module).
+ * /local/motion-activity-card.js?v=3 (type: JavaScript module).
  */
 
 const MA_REFRESH_MS = 5 * 60 * 1000;
@@ -45,6 +51,8 @@ const MA_TYPES = [
   [/speak|voice|audio/i, "Speaking", "#90a4ae", "mdi:account-voice", 5],
   [/motion/i, "Motion", "#ffb300", "mdi:motion-sensor", 9],
 ];
+// Lights: lime, so they don't read as motion (amber)
+const MA_LIGHT = ["Light", "#d4e157", "mdi:lightbulb-on-outline", 20];
 
 const MA_STYLE = `
   ha-card { padding: 14px 16px 16px; container-type: inline-size; }
@@ -116,6 +124,8 @@ const MA_STYLE = `
   .cell { flex: 1; min-width: 0; border-radius: 3px; cursor: pointer; background: color-mix(in srgb, var(--primary-text-color) 7%, transparent); }
   .cell.sel { outline: 2px solid var(--primary-text-color); outline-offset: -1px; }
   .hrow.dead { opacity: 0.45; }
+  .hrow.out { margin-top: 3px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--primary-text-color) 10%, transparent); }
+  .hrow.out ~ .hrow.out { margin-top: 0; padding-top: 0; border-top: none; }
   .axis { position: relative; height: 16px; margin-top: 5px; font-size: 11px; color: var(--secondary-text-color); }
   .axis.offset { margin-left: 92px; }
   .axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -144,9 +154,11 @@ class MotionActivityCard extends HTMLElement {
   setConfig(config) {
     const list = config?.entities || (config?.entity ? [config.entity] : []);
     if (!list.length) throw new Error("Set entity: or entities: to your motion / detection sensors");
+    if (config.lights != null && !Array.isArray(config.lights)) throw new Error("lights must be a list");
     this._config = { hours: 24, recent: 8, url_label: "Open Protect", camera_refresh: 10, ...config };
-    this._items = list
-      .map((x) => (typeof x === "string" ? { entity: x } : x))
+    const norm = (x) => (typeof x === "string" ? { entity: x } : x);
+    const detections = list
+      .map(norm)
       .filter((x) => x?.entity)
       .map((x) => {
         const t = MA_TYPES.find(([re]) => re.test(x.name || x.entity));
@@ -159,6 +171,19 @@ class MotionActivityCard extends HTMLElement {
           prio: t?.[4] ?? 5,
         };
       });
+    const lights = (config.lights || [])
+      .map(norm)
+      .filter((x) => x?.entity)
+      .map((x) => ({
+        entity: x.entity,
+        isLight: true,
+        name: x.name || null,
+        color: x.color || MA_LIGHT[1],
+        icon: x.icon || MA_LIGHT[2],
+        prio: MA_LIGHT[3],
+      }));
+    this._det = detections;
+    this._items = [...detections, ...lights];
     const hrs = Number(this._config.hours) || 24;
     this._bucket = (Number(this._config.bucket_minutes) || (hrs <= 12 ? 30 : 60)) * MA_MIN;
     this._data = null;
@@ -356,9 +381,10 @@ class MotionActivityCard extends HTMLElement {
 
   /* ---------- live parts ---------- */
 
+  /** Detections happening now (never lights), most important first. */
   _active() {
     const h = this._hass;
-    return this._items
+    return this._det
       .filter((i) => {
         const st = h.states[i.entity];
         if (!st) return false;
@@ -366,6 +392,10 @@ class MotionActivityCard extends HTMLElement {
         return st.state === "on";
       })
       .sort((a, b) => a.prio - b.prio);
+  }
+
+  _lightsOn() {
+    return this._items.filter((i) => i.isLight && this._hass?.states[i.entity]?.state === "on");
   }
 
   _paintStatus() {
@@ -388,20 +418,22 @@ class MotionActivityCard extends HTMLElement {
     if (!first) text = "Entity not found";
     else if (on) {
       const names = active.map((i) => (i.isEvent ? `${this._name(i)} pressed` : this._name(i)));
-      text = this._items.length === 1 ? `Motion now, started ${this._time(Date.parse(first.last_changed))}` : `${this._list(names)} detected now`;
+      text = this._det.length === 1 ? `Motion now, started ${this._time(Date.parse(first.last_changed))}` : `${this._list(names)} detected now`;
       if (active[0].isEvent && active.length === 1) text = `${this._name(active[0])} pressed ${this._ago(Date.parse(h.states[active[0].entity].state))}`;
     } else if (this._data) {
-      const lasts = [...this._items]
+      const lasts = [...this._det]
         .sort((a, b) => a.prio - b.prio)
         .map((i) => ({ i, ev: this._data.events.get(i.entity)?.at(-1) }))
         .filter((x) => x.ev);
       if (!lasts.length) text = "Clear. Nothing detected in this period";
-      else if (this._items.length === 1) text = `Clear. Last motion ${this._ago(lasts[0].ev.start)} at ${this._time(lasts[0].ev.start)}`;
+      else if (this._det.length === 1) text = `Clear. Last motion ${this._ago(lasts[0].ev.start)} at ${this._time(lasts[0].ev.start)}`;
       else {
         const parts = lasts.slice(0, 2).map((x) => `${this._name(x.i).toLowerCase()} ${this._ago(x.ev.start)}`);
         text = `Clear. Last ${parts.join(", ")}`;
       }
     } else text = "Clear";
+    const lit = first ? this._lightsOn() : [];
+    if (lit.length) text += ` · ${this._list(lit.map((i) => this._name(i)))} on`;
     e.status.textContent = text;
 
     if (e.camTag) {
@@ -516,21 +548,23 @@ class MotionActivityCard extends HTMLElement {
       });
       bars.addEventListener("pointerleave", () => sel(null));
     } else {
-      chL.textContent = `Detections per ${per}`;
+      chL.textContent = this._det.length < this._items.length ? `Activity per ${per}` : `Detections per ${per}`;
       const rowsBox = body.querySelector(".hrows");
       const cellsAll = [];
+      const active = this._active();
+      const lit = this._lightsOn();
       for (const item of this._items) {
         const list = events.get(item.entity) || [];
         const isDead = dead.has(item.entity) || !this._hass.states[item.entity];
         const counted = list.filter((x) => !x.clipped).length;
         const last = list.at(-1);
-        const liveNow = this._active().includes(item);
+        const liveNow = item.isLight ? lit.includes(item) : active.includes(item);
         stats.insertAdjacentHTML(
           "beforeend",
           this._stat(
             this._name(item),
             isDead ? "–" : String(counted),
-            isDead ? "Unavailable" : liveNow ? "Now" : last ? `Last ${this._time(last.start)}` : "None",
+            isDead ? "Unavailable" : liveNow ? (item.isLight ? "On now" : "Now") : last ? `Last ${this._time(last.start)}` : item.isLight ? "Not on" : "None",
             { color: item.color, icon: item.icon, dead: isDead, live: liveNow, entity: item.entity }
           )
         );
@@ -539,6 +573,7 @@ class MotionActivityCard extends HTMLElement {
         const max = Math.max(1, ...n);
         const row = document.createElement("div");
         row.className = "hrow";
+        if (item.isLight) row.classList.add("out");
         if (isDead) row.classList.add("dead");
         row.style.setProperty("--tc", item.color);
         row.innerHTML = `<div class="hl"><ha-icon></ha-icon><span></span></div><div class="cells"></div>`;

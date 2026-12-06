@@ -40,7 +40,7 @@ Keep README.md's tables (versions, resource URLs) in step with the table below.
 | File | Goes to | Resource URL (bump `?v=` on every change) | Version |
 |---|---|---|---|
 | `cards/appliance-dial-card.js` | `/config/www/` | `/local/appliance-dial-card.js?v=6` | v6 (Tom's original card; the visual template every other card copies) |
-| `cards/heating-dial-card.js` | `/config/www/` | `/local/heating-dial-card.js?v=6` | v6 (deployed 27 Nov 2026; v4 kept on the Pi as `heating-dial-card.js.v4.bak`) |
+| `cards/heating-dial-card.js` | `/config/www/` | `/local/heating-dial-card.js?v=8` | v8 (room locks, 28 Nov 2026; v7 boiler-off countdown; v6 deployed 27 Nov 2026; v4 kept on the Pi as `heating-dial-card.js.v4.bak`) |
 | `cards/waste-collection-card.js` | `/config/www/` | `/local/waste-collection-card.js?v=3` | v3 |
 | `cards/motion-activity-card.js` | `/config/www/` | `/local/motion-activity-card.js?v=2` | v2 |
 | `cards/climate-overview-card.js` | `/config/www/` | `/local/climate-overview-card.js?v=1` | v1 |
@@ -50,7 +50,9 @@ Keep README.md's tables (versions, resource URLs) in step with the table below.
 | `cards/travel-time-card.js` | `/config/www/` | `/local/travel-time-card.js?v=1` | v1 |
 | `cards/energy-usage-card.js` | `/config/www/` | `/local/energy-usage-card.js?v=1` | v1 |
 | `cards/dehumidifier-card.js` | `/config/www/` | `/local/dehumidifier-card.js?v=2` | v2 |
-| `cards/lighting-card.js` | `/config/www/` | `/local/lighting-card.js?v=1` | v1 |
+| `cards/lighting-card.js` | `/config/www/` | `/local/lighting-card.js?v=2` | v2 |
+| `cards/fuel-prices-card.js` | `/config/www/` | `/local/fuel-prices-card.js?v=1` | v1 (deployed 6 Dec 2026 with the resource and the Fuel dashboard) |
+| `dashboards/fuel-dashboard.yaml` | Fuel dashboard (`dashboard-fuel`) → Raw configuration editor | n/a | current (created over the WebSocket API 6 Dec 2026) |
 | `dashboards/main-dashboard.yaml` | Main dashboard → Raw configuration editor | n/a | current (copied from HA 9 Nov 2026) |
 | `dashboards/lighting-dashboard.yaml` | Lighting dashboard → Raw configuration editor | n/a | current |
 | `dashboards/dehumidifier-card.yaml` | Card YAML for the landing dehumidifier | n/a | current |
@@ -62,6 +64,7 @@ Keep README.md's tables (versions, resource URLs) in step with the table below.
 | `packages/hive_call_for_heat.yaml` | `/config/packages/` | n/a (package) | v2.1 |
 | `packages/travel_time_refresh.yaml` | `/config/packages/` | n/a (package) | v1 |
 | `packages/driveway_floodlight.yaml` | `/config/packages/` | n/a (package) | v1 (installed 27 Nov 2026; old UI automation deleted) |
+| `packages/annex_garden_light_switch.yaml` | `/config/packages/` | n/a (package) | v1 (installed 30 Nov 2026): Sonoff ZBMINIR2 "Annex Garden Light Switch" (Z2M, `0x6ce4a4fffe5cc3ab`) in detach relay mode + edge trigger; MQTT trigger on `zigbee2mqtt/Annex Garden Light Switch/action` payload `toggle` → `light.toggle light.annex_garden_light`, or relay back on if it's off. Tested end to end with simulated MQTT publishes |
 | `packages/annex_climate.yaml` | `/config/packages/` | n/a (package) | v1 (installed 27 Nov 2026): `sensor.annex_average_temperature` / `_humidity`, mean of Annex Office + Annex Bedroom SNZB-02D, for the second climate overview card ("Annex inside") on the House view. Each climate card compares with its own building's outdoor sensor: house card `outside: sensor.nexus_th_4_temperature`, annex card `outside: sensor.driveway_motion_sensor_temperature` (both use the driveway sensor for light) |
 
 Resources are added in **Settings → Dashboards → ⋮ → Resources**, type **JavaScript module**. Always change the `?v=` number after replacing a file, or browsers and the phone app keep the old cached copy.
@@ -88,14 +91,16 @@ Better Thermostat controls each room's valve. It never talks to the boiler. The 
 - `input_number.heating_boost_hours`: 0.25–4 h, step 0.25
 - `input_text.house_heating_previous_preset`: last normal preset, used by Boost restore and the power button
 - `timer.house_heating_boost` (`restore: true`)
+- `input_text.heating_locked_rooms` (max 255): comma-separated BT climate IDs that house presets skip (per-room lock, toggled from the house dial's room list). Locked rooms still count for heat demand, even with the house preset Off
+- `timer.heating_boiler_off` (`restore: true`): 2-min countdown between "no demand" and Hive going low; the house dial shows it as "Boiler off in m:ss"
 - `input_boolean.heating_pause_boiler_control`: when on, the automation leaves Hive alone (named "pause" so the default off state means control is active)
 
 **Template sensor**
-- `binary_sensor.heat_demand`: on when any BT room is not off and either `hvac_action == heating` or current < target − 0.3. `delay_on` 2 min, `delay_off` 5 min (stops short cycling). Attribute `rooms_calling` lists the room names.
+- `binary_sensor.heat_demand`: on when any BT room is not off and either `hvac_action == heating` or current < target − 0.3. `delay_on` 2 min, no `delay_off` (the off delay is the visible timer below). Attribute `rooms_calling` lists the room names.
 
 **Automations**
-1. `hive_call_for_heat`: on demand change, HA start, pause turned off, and every 30 min. It sets Hive to `heat` mode, then 25 °C (demand) or 12 °C (setback and frost protection if HA dies). It skips calls when Hive already matches, to spare the cloud API.
-2. `house_heating_apply_preset`: when the preset changes, or the active preset's temperature changes, it sets every available BT room. `Off` turns rooms off. Otherwise it clears each room's own BT preset (`continue_on_error`), turns off rooms on, waits 2 s, then sets the temperature. Manual is a preset with its own temperature, which is what the dial's −/+ uses.
+1. `hive_call_for_heat`: on demand change, HA start, pause turned off, and every 30 min. It sets Hive to `heat` mode, then 25 °C (demand) or 12 °C (setback and frost protection if HA dies). When demand ends with Hive at 25 it starts `timer.heating_boiler_off` (2 min, `off_delay` variable) and sets 12 °C when it finishes; demand returning cancels it, and the Off preset skips it. It skips calls when Hive already matches, to spare the cloud API.
+2. `house_heating_apply_preset`: when the preset changes, or the active preset's temperature changes, it sets every available BT room that is not in `input_text.heating_locked_rooms`. When a room is unlocked, it applies the current preset to just that room. `Off` turns rooms off. Otherwise it clears each room's own BT preset (`continue_on_error`), turns off rooms on, waits 2 s, then sets the temperature. Manual is a preset with its own temperature, which is what the dial's −/+ uses.
 3. `house_heating_boost_timer`: remembers the previous preset (Comfort/Eco/Sleep/Away/Manual), starts the timer on Boost, cancels it on leaving Boost, and restores the previous preset (default Comfort) when it finishes.
 4. `house_heating_seed_defaults`: on start, any preset still at 5 °C (fresh helper) is set to its default: Comfort 21, Eco 19, Sleep 17, Away 15, Boost 23, Manual 20. **First install therefore sets every room to 21 °C.**
 
@@ -108,7 +113,7 @@ Calibration type: Target Temperature Based. Mode: AI Time Based. Overheating pro
 
 All cards share the look of `appliance-dial-card`: `ha-card` with 12–16 px padding, inner panels `border-radius: 12px` on `color-mix(in srgb, var(--primary-text-color) 6%, transparent)`, 32–40 px round icon badges at 20% colour, theme CSS variables only, tabular numbers, `container-type: inline-size` with container queries for narrow layouts. History comes from the WebSocket `history/history_during_period` (refetch every 5 min), sampled to fixed points; graphs are SVG with `preserveAspectRatio="none"` and `vector-effect: non-scaling-stroke`, with a hover/drag cursor.
 
-### `heating-dial-card.js` (v6): three cards in one file
+### `heating-dial-card.js` (v8): three cards in one file
 
 v6: `temperature_entity` (dial and stats room mode) shows a room sensor's temperature instead of the thermostat's, while target and heating periods still come from `entity`, so two rooms can share one thermostat. `heating-rooms-card` passes each room's `humidity_entity`, `temperature_entity` and `history_card` on to its history panel. Used by the Rooms tab's Annex section (Annex Office = thermostat temp + office humidity; Annex Bedroom = bedroom sensor temp/humidity, same thermostat).
 
@@ -117,7 +122,7 @@ v5: `heating-stats-card` room mode takes `humidity_entity` (graph line, legend, 
 v4: each preset tile has its own colour (Comfort amber, Eco green, Sleep indigo, Away teal, Boost red, Manual purple, Off grey; override with `preset_colors: { eco: "#..." }`), used for the icon and the selected tile. The -/+ rows sit centred in the space under the title, so tiles beside the taller Boost tile line up halfway.
 
 **`custom:heating-dial-card`**
-- **Whole-house mode** (no `entity`): 270° dial whose big number is the house target, with a dot for the average room temperature. −/+ set all rooms via `input_number.heating_preset_manual` plus selecting Manual (1 s debounce). The power button selects Off, or restores the previous preset. Under the dial: a boiler status line, preset tiles (icon beside name, each with −/+ for its temperature, Boost with a second −/+ for its length, 0.7 s debounce), and the room list. `show_name: false` hides the title. Main option: `boiler_entity: climate.turnuptheheat`.
+- **Whole-house mode** (no `entity`): 270° dial whose big number is the house target, with a dot for the average room temperature. −/+ set all rooms via `input_number.heating_preset_manual` plus selecting Manual (1 s debounce). The power button selects Off, or restores the previous preset. Under the dial: a boiler status line, preset tiles (icon beside name, each with −/+ for its temperature, Boost with a second −/+ for its length, 0.7 s debounce), and the room list (each row has a lock button; locked rooms are left out of the dial target, "set differently" count and presets, and the status line counts them). Status line shows "Boiler off in m:ss" while `timer.heating_boiler_off` runs, and "Boiler switching off" while Hive is set low but still reports heating. `show_name: false` hides the title. Main option: `boiler_entity: climate.turnuptheheat`.
 - **Room mode** (`entity: climate.<room>`): target dial, current temperature and humidity, −/+ (`climate.set_temperature`), power (heat/off), the room's own BT preset picker, optional `controls:` tiles.
 - **Dial geometry (v3 fix)**: viewBox `0 0 200 200`, square aspect. Buttons sit in the strip below the arc ends so they never overlap. Do not go back to the 184-high viewBox.
 
@@ -194,7 +199,7 @@ For the landing dehumidifier: Arete® Two 12L Dehumidifier/Air Purifier on Tuya 
 - The device's `fan.*` entity only turns on and off (features 48), the same as the humidifier, so the card doesn't use it. The fault bitmap labels are tankfull, defrost, E1, E2, L2, L3, L4 and wet. HA exposes tank full, defrost, wet and temperature error; what "wet" means isn't documented, so its banner just shows the entity name.
 - History: one `history_during_period` call for the humidifier (state, `humidity`, `current_humidity` attributes), the humidity sensor and the tank sensor. Stats: running time, humidity range (dew point if `temperature_entity`), on target (share of running time ≤ target + tolerance) and tank-full count.
 
-### `lighting-card.js` (v1)
+### `lighting-card.js` (v2)
 Replaces the auto-generated Lights dashboard. It needs no config, because everything comes from `hass.entities` / `hass.devices` / `hass.areas` / `hass.floors`.
 
 Options:
@@ -208,7 +213,7 @@ How it works:
   - Members come from `entity_id`, else from Hue's `lights` (friendly names).
   - A group with no area takes its members' area. A group spanning one floor, or named like a floor, becomes that floor's group (tune button on the floor header). Otherwise it goes under Other.
   - A room with no group and one light makes the header control that light directly, with no tile grid.
-- **Sections.** Floors in `hass.floors` order, then Outside (`outside_areas`, default: areas with no floor), then Other areas / Other lights.
+- **Sections.** Floors in `hass.floors` order, then Outside (`outside_areas`, default: areas with no floor), then Other areas / Other lights. v2: an outside area never falls into Other areas, even when `floors` leaves out `outside` (needed for the House tab).
 - **Tiles.** The colour is `rgb_color`, leaned to warm white when near white. Tap the icon to toggle; tap elsewhere for the `<dialog>` control sheet. Unavailable tiles open more-info instead.
   - Dragging sideways sets brightness (0 turns the light off). It starts after 8 px horizontal, with `touch-action: pan-y`.
   - Arrow keys change brightness by 10, Space toggles, Enter opens the sheet.
@@ -222,9 +227,19 @@ How it works:
 - **History.** One `history_during_period` call (`minimal_response`, `no_attributes`) for every shown entity, since midnight, refetched every 5 min. Runs are brought up to date from `last_changed` between fetches. A room's on-time is the union of its members and its group, so Hue rooms whose bulbs aren't in HA still count.
 - **Tested.** Harness with a mock of the 9 Nov screenshot. **Not yet checked against the real entity dump**, so the template output still needs to be compared: Hue group attributes, area IDs for `outside_areas`, and where `light.annex` and `Hue smart plug 1` land.
 
+### `fuel-prices-card.js` (v1)
+For the **Fuel Prices** integration (HACS, domain `fuel_prices`, config entry `01M948HYPJSZ3DZD5PXCXFFX1V`, set up 5 Dec 2026, about 22:47). 18 station sensors around three search points: Colchester, Rivenhall/Witham and Ipswich/Capel. Each sensor's state is the station name. Attributes: `available_fuels` (£/L: E10, E5, B7, SDV = B7_PREMIUM, HVO), `fuel_details.<fuel>.last_updated` (when the station reported it), `latitude`/`longitude`, `brand`, `address`, `postal_code`, `area` (the search point) and `next_update`. `props` holds `opening_times.usual_days.<day>` (`open`, `close`, `is_24_hours`), `bank_holiday`, `amenities`, `is_supermarket_service_station`, `is_motorway_service_station`, `temporary_closure` and `public_phone_number`. The integration refreshes once a day.
+- Stations are auto-discovered: any `sensor.*` with an `available_fuels` dict and a latitude. Names in ALL CAPS are title-cased (acronyms like MFG and BP are kept). Brand colour and name come from keywords in `brand` + name. Supermarkets get a cart icon, motorway services a highway icon.
+- Data quirks: 24-hour stations report `00:00–23:59`; a day with `open == close` that is not 24-hour counts as closed (Great Horkesley on Sunday). Some prices are months old (Gulf Witham SDV from 17 Sep), so prices older than `stale_days` (7) are faded, flagged and left out of the tile picks and the average.
+- Distances are straight-line (haversine) from `zone.home`, in miles when the country is GB. Best value = price × (tank + trip litres), where trip litres = 2 × distance × `road_factor` (1.3) ÷ mpg (45) × 4.546. The break-even line on the scatter is the price at each distance that costs the same as the closest station.
+- Trend and "last change" arrows: one `history_during_period` call **with attributes** (the state never changes, only attributes, so `significant_changes_only: false` and `minimal_response: false`) for `history_days` (10, the recorder's default retention), refetched every 30 min. It needs 36 h of history before drawing.
+- Possible next step: template sensors for the cheapest/average price per fuel (state_class measurement) to get long-term statistics beyond the recorder's 10 days, and a notification when a price drops.
+
 ---
 
 ## 5. Dashboards
+
+**Fuel dashboard** (URL `dashboard-fuel`, from `fuel-dashboard.yaml`, created 6 Dec 2026): one panel view (`prices`) with `fuel-prices-card`, `radii: [3, 10]`, tank 50 L, 45 mpg (a guess; Tom to set the real car figures).
 
 **House view** (`House`, sections, 4 columns): Appliances (two appliance dials) | Heating (`heating-dial-card`, `show_name: false`) | Household (waste card, climate overview, energy stats graph, wifi users history) | Weather, media, gateway.
 
@@ -234,7 +249,11 @@ How it works:
 
 **Annex view** (`bergholt-road/annex`, 27 Nov 2026): Annex (camera, desk lamp) | Heating (annex thermostat dial, Mode tile, Office/Bedroom temperature and humidity tiles) | Climate (annex climate overview, annex heating-stats-card) | Decking Porch Light | Sonos. The Garden Decking tile points at `light.driveway_floodlight` (set by Tom in the UI); the decking light itself is `light.annex_garden_light`, so this is probably a mistake — asked, not changed.
 
-**Lighting dashboard** (from `lighting-dashboard.yaml`, suggested URL `dashboard-lighting`): one panel view with `custom:lighting-card` at full width. Replaces the auto-generated Lights dashboard.
+**Lighting dashboard** (URL `dashboard-lighting`, from `lighting-dashboard.yaml`, deployed 28 Nov 2026): three panel tabs of `custom:lighting-card`, sharing `outside_areas` [front_door, front_garden, alleyway, driveway, garden] via YAML anchors.
+- *House* (`lights`, icon `mdi:lamps`): `floors: [ground_floor, first_floor, other]`.
+- *Annex* (`annex`): `floors: [annex]` plus `include: switch.annex_christmas_star_light`.
+- *Outside* (`outside`): `floors: [outside]`.
+- `light.desk_lamp` (→ annex_office) and `light.driveway_floodlight` (→ driveway) have no area in HA, so every tab sets their area under `entities:`. These can go once the devices get areas.
 
 **Heating dashboard** (URL `dashboard-heating`, from `heating-dashboard.yaml`):
 - *Whole house* (2 columns): house dial | History stats card, then Boiler tiles (Hive, Rooms calling, Pause boiler control), then the Dehumidifier heading and `dehumidifier-card` (name "Landing").

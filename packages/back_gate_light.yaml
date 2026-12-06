@@ -1,0 +1,269 @@
+# Alleyway light on back gate person detection  (v1)
+# Save as /config/packages/back_gate_light.yaml
+# Requires in configuration.yaml (already there for hive_call_for_heat):
+#   homeassistant:
+#     packages: !include_dir_named packages
+#
+# Devices (IDs confirmed 27 Nov 2026):
+#   Alleyway (Hue bridge room)   -> light.alleyway   (group containing light.back_gate, a Hue colour lamp)
+#   Back Gate camera (UniFi Protect G4 Instant)
+#     binary_sensor.back_gate_person_detected  - smart detection, the trigger
+#     binary_sensor.back_gate_motion           - keeps the light on while someone is still moving about
+#     binary_sensor.back_gate_is_dark          - on when the camera's light sensor says it's dark,
+#                                                i.e. when it has switched to IR / night vision
+#
+# How it behaves:
+#   - Person detected at the back gate while it is dark and the light is off:
+#     light on, and the package remembers that it switched it on
+#     (input_boolean.back_gate_light_auto_on).
+#   - "Dark" = the sun is below the horizon, OR the camera is in IR mode (catches
+#     dull afternoons and dawn/dusk). Darkness is only checked while the light is
+#     off, so the lamp lighting the scene (and the camera leaving IR) doesn't stop
+#     it re-triggering.
+#   - Person detection and motion both clear: a timer starts. A new person or any
+#     motion while the light is on cancels it. When it finishes, the light goes
+#     off (only if the package switched it on).
+#   - Plain motion never turns the light on: in IR the camera sees insects, rain
+#     and moths as motion. It only extends the on-time.
+#   - Light switched on by hand (app, dashboard, voice): left alone, no auto-off.
+#   - Light switched off by anything: the flag and timer are cleared.
+#
+# Helpers are tunable from the dashboard. No `initial:` (it would reset them on
+# every restart); back_gate_light_startup seeds the defaults on first install.
+# New helpers can be created without a restart: Developer tools → YAML →
+# reload Input booleans, Input numbers, Timers, then Automations.
+
+input_boolean:
+  back_gate_light_pause:
+    name: Pause back gate light
+    icon: mdi:motion-sensor-off
+  back_gate_light_auto_on:
+    name: Alleyway light on by back gate camera
+    icon: mdi:robot-outline
+
+input_number:
+  back_gate_light_minutes:
+    name: Alleyway light on time
+    icon: mdi:timer-outline
+    min: 0 # 0 is the "fresh helper" value; seeded to 3
+    max: 30
+    step: 1
+    unit_of_measurement: min
+  back_gate_light_brightness:
+    name: Alleyway light brightness
+    icon: mdi:brightness-percent
+    min: 0 # seeded to 100
+    max: 100
+    step: 5
+    unit_of_measurement: "%"
+
+timer:
+  back_gate_light:
+    name: Alleyway light off timer
+    icon: mdi:timer-sand
+    restore: true # a timer that ends during a restart still fires `finished` on start
+
+automation:
+  - id: back_gate_light_detected
+    alias: Back gate light - person detected
+    description: >-
+      Turn the alleyway light on when the back gate camera sees a person at night
+      or while it is in IR mode. Motion keeps it on.
+    mode: queued
+    max: 5
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.back_gate_person_detected
+        to: "on"
+        id: person
+      - trigger: state
+        entity_id: binary_sensor.back_gate_motion
+        to: "on"
+        id: motion
+    conditions:
+      - condition: state
+        entity_id: input_boolean.back_gate_light_pause
+        state: "off"
+    actions:
+      - choose:
+          # Motion only extends a light the package already turned on.
+          - conditions:
+              - condition: trigger
+                id: motion
+              - condition: state
+                entity_id: input_boolean.back_gate_light_auto_on
+                state: "on"
+            sequence:
+              - action: timer.cancel
+                target:
+                  entity_id: timer.back_gate_light
+          - conditions:
+              - condition: trigger
+                id: person
+            sequence:
+              - action: timer.cancel
+                target:
+                  entity_id: timer.back_gate_light
+              - if:
+                  - condition: template
+                    value_template: "{{ not is_state('light.alleyway', 'on') }}"
+                  - condition: or
+                    conditions:
+                      - condition: state
+                        entity_id: sun.sun
+                        state: below_horizon
+                      - condition: state
+                        entity_id: binary_sensor.back_gate_is_dark
+                        state: "on"
+                then:
+                  # Set the flag first, so a very short detection still starts the timer.
+                  - action: input_boolean.turn_on
+                    target:
+                      entity_id: input_boolean.back_gate_light_auto_on
+                  - action: light.turn_on
+                    target:
+                      entity_id: light.alleyway
+                    data:
+                      brightness_pct: "{{ states('input_number.back_gate_light_brightness') | int(100) }}"
+                      transition: 1
+
+  - id: back_gate_light_cleared
+    alias: Back gate light - cleared
+    description: Start the off timer once person detection and motion have both cleared.
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id:
+          - binary_sensor.back_gate_person_detected
+          - binary_sensor.back_gate_motion
+        to: "off"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.back_gate_light_auto_on
+        state: "on"
+      - condition: state
+        entity_id: binary_sensor.back_gate_person_detected
+        state: "off"
+      - condition: state
+        entity_id: binary_sensor.back_gate_motion
+        state: "off"
+    actions:
+      - action: timer.start
+        target:
+          entity_id: timer.back_gate_light
+        data:
+          duration:
+            minutes: "{{ states('input_number.back_gate_light_minutes') | int(3) }}"
+
+  - id: back_gate_light_timer_off
+    alias: Back gate light - timer off
+    description: Turn the alleyway light off when the timer ends and nobody is there.
+    mode: single
+    triggers:
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.back_gate_light
+    conditions:
+      - condition: state
+        entity_id: input_boolean.back_gate_light_auto_on
+        state: "on"
+      - condition: not
+        conditions:
+          - condition: state
+            entity_id: binary_sensor.back_gate_person_detected
+            state: "on"
+          - condition: state
+            entity_id: binary_sensor.back_gate_motion
+            state: "on"
+    actions:
+      - action: light.turn_off
+        target:
+          entity_id: light.alleyway
+        data:
+          transition: 2
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.back_gate_light_auto_on
+
+  - id: back_gate_light_turned_off
+    alias: Back gate light - turned off
+    description: Clear the flag and timer whenever the alleyway light goes off, however it was turned off.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: light.alleyway
+        to: "off"
+    actions:
+      - action: timer.cancel
+        target:
+          entity_id: timer.back_gate_light
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.back_gate_light_auto_on
+
+  - id: back_gate_light_startup
+    alias: Back gate light - startup
+    description: Seed helper defaults on first install, and tidy up state after a restart.
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+    actions:
+      - delay: 30 # let the Hue and Protect integrations publish states first
+      - if:
+          - condition: numeric_state
+            entity_id: input_number.back_gate_light_minutes
+            below: 1
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.back_gate_light_minutes
+            data:
+              value: 3
+      - if:
+          - condition: numeric_state
+            entity_id: input_number.back_gate_light_brightness
+            below: 1
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.back_gate_light_brightness
+            data:
+              value: 100
+      - choose:
+          # Flag says the camera turned it on, but it's off now: clear the flag.
+          - conditions:
+              - condition: state
+                entity_id: input_boolean.back_gate_light_auto_on
+                state: "on"
+              - condition: template
+                value_template: "{{ not is_state('light.alleyway', 'on') }}"
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.back_gate_light_auto_on
+          # Camera turned it on, nobody there now and no timer running: start one.
+          - conditions:
+              - condition: state
+                entity_id: input_boolean.back_gate_light_auto_on
+                state: "on"
+              - condition: state
+                entity_id: light.alleyway
+                state: "on"
+              - condition: state
+                entity_id: binary_sensor.back_gate_person_detected
+                state: "off"
+              - condition: state
+                entity_id: binary_sensor.back_gate_motion
+                state: "off"
+              - condition: state
+                entity_id: timer.back_gate_light
+                state: idle
+            sequence:
+              - action: timer.start
+                target:
+                  entity_id: timer.back_gate_light
+                data:
+                  duration:
+                    minutes: "{{ states('input_number.back_gate_light_minutes') | int(3) }}"

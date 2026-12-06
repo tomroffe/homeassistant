@@ -80,19 +80,31 @@ input_text:
   house_heating_previous_preset:
     name: Previous house heating preset
     max: 20
+  # Comma-separated climate entity IDs that house presets leave alone.
+  # They still count towards heat demand. Toggled by the lock on the house dial's room list.
+  heating_locked_rooms:
+    name: Locked heating rooms
+    icon: mdi:lock-outline
+    max: 255
 
 timer:
   house_heating_boost:
     name: Heating boost
     icon: mdi:rocket-launch-outline
     restore: true
+  # Runs between "no room needs heat" and Hive being set low. Visible so the
+  # dashboard can count it down; a room calling again cancels it.
+  heating_boiler_off:
+    name: Boiler off countdown
+    icon: mdi:timer-sand
+    restore: true
 
 template:
   - binary_sensor:
       - name: "Heat demand"
         unique_id: heat_demand_any_room
+        # No delay_off: the off delay is timer.heating_boiler_off, so it can be shown.
         delay_on: "00:02:00"
-        delay_off: "00:05:00"
         state: >
           {% set rooms = integration_entities('better_thermostat') | select('match', 'climate\.') | list %}
           {% set ns = namespace(n=0) %}
@@ -120,6 +132,8 @@ template:
 
 automation:
   # 1. Fire the boiler through Hive whenever any room needs heat.
+  #    When demand ends, run timer.heating_boiler_off first (stops short cycling),
+  #    then set Hive low. The Off preset skips the countdown.
   - id: hive_call_for_heat
     alias: "Hive – call for heat from room thermostats"
     mode: restart
@@ -127,7 +141,14 @@ automation:
       hive: climate.turnuptheheat
       on_temp: 25 # high enough that Hive always fires the boiler
       off_temp: 12 # setback / frost protection if HA stops
+      off_timer: timer.heating_boiler_off
+      off_delay: "00:02:00"
     triggers:
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.heating_boiler_off
+        id: off_timer_done
       - trigger: state
         entity_id: binary_sensor.heat_demand
         to:
@@ -146,7 +167,34 @@ automation:
         state: "off"
     actions:
       - variables:
-          want: "{{ on_temp if is_state('binary_sensor.heat_demand', 'on') else off_temp }}"
+          demand: "{{ is_state('binary_sensor.heat_demand', 'on') }}"
+          hive_on: "{{ state_attr(hive, 'temperature') | float(0) == on_temp | float(0) }}"
+          # Count down only when the boiler is actually being asked to fire
+          countdown: >
+            {{ not demand and hive_on and trigger.id != 'off_timer_done'
+               and not is_state('input_select.house_heating_preset', 'Off') }}
+          want: "{{ on_temp if demand else off_temp }}"
+      - if:
+          - condition: template
+            value_template: "{{ countdown }}"
+        then:
+          - if:
+              - condition: template
+                value_template: "{{ not is_state(off_timer, 'active') }}"
+            then:
+              - action: timer.start
+                target:
+                  entity_id: "{{ off_timer }}"
+                data:
+                  duration: "{{ off_delay }}"
+          - stop: "Boiler off countdown running"
+      - if:
+          - condition: template
+            value_template: "{{ not is_state(off_timer, 'idle') }}"
+        then:
+          - action: timer.cancel
+            target:
+              entity_id: "{{ off_timer }}"
       - if:
           - condition: template
             value_template: "{{ not is_state(hive, 'heat') }}"
@@ -166,11 +214,15 @@ automation:
             data:
               temperature: "{{ want }}"
 
-  # 2. Whole-house preset: set every room to the preset's temperature (or off).
+  # 2. Whole-house preset: set every unlocked room to the preset's temperature (or off).
+  #    A room that gets unlocked is brought back to the current preset.
   - id: house_heating_apply_preset
     alias: "House heating – apply preset to all rooms"
     mode: restart
     triggers:
+      - trigger: state
+        entity_id: input_text.heating_locked_rooms
+        id: unlocked
       - trigger: state
         entity_id: input_select.house_heating_preset
         id: preset
@@ -188,14 +240,17 @@ automation:
         value_template: >
           {{ trigger.to_state is not none
              and trigger.to_state.state not in ['unknown', 'unavailable']
-             and (trigger.id == 'preset'
+             and (trigger.id in ['preset', 'unlocked']
                   or trigger.entity_id == 'input_number.heating_preset_' ~ (states('input_select.house_heating_preset') | lower)) }}
     actions:
       - variables:
           preset: "{{ states('input_select.house_heating_preset') }}"
+          locked: "{{ states('input_text.heating_locked_rooms').split(',') | map('trim') | list }}"
           rooms: >
-            {{ integration_entities('better_thermostat') | select('match', 'climate\.')
-               | reject('is_state', ['unavailable', 'unknown']) | list }}
+            {%- set all = integration_entities('better_thermostat') | select('match', 'climate\.')
+                 | reject('is_state', ['unavailable', 'unknown']) | reject('in', locked) | list -%}
+            {%- set before = (trigger.from_state.state if trigger.from_state else '').split(',') | map('trim') | list -%}
+            {{ all | select('in', before) | list if trigger.id == 'unlocked' else all }}
           temp: "{{ states('input_number.heating_preset_' ~ (preset | lower)) | float(0) }}"
       - condition: template
         value_template: "{{ rooms | count > 0 }}"

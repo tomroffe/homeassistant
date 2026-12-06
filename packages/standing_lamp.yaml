@@ -1,0 +1,21 @@
+# Kitchen standing lamp  (v1)
+# Save as /config/packages/standing_lamp.yaml
+# Requires in configuration.yaml (already there for hive_call_for_heat):
+#   homeassistant:
+#     packages: !include_dir_named packages
+#
+# The Kitchen standing lamp has three Hue bulbs (IDs confirmed 28 Nov 2026):
+#   light.top_standing_lamp, light.middle_standing_lamp, light.bottom_standing_lamp
+# light.standing_lamp controls them as one light. It is on while any bulb is
+# on, and brightness / colour temperature go to all three.
+# The lighting dashboard hides the three bulbs and shows this instead.
+# Load without a restart: Developer tools → YAML → reload Group entities.
+
+light:
+  - platform: group
+    name: Standing Lamp
+    unique_id: standing_lamp
+    entities:
+      - light.top_standing_lamp
+      - light.middle_standing_lamp
+      - light.bottom_standing_lamp

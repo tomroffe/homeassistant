@@ -1,0 +1,31 @@
+# Fuel dashboard (local petrol and diesel prices)
+# Settings → Dashboards → Add dashboard → New dashboard from scratch, title
+# "Fuel", icon mdi:gas-station, URL "dashboard-fuel". Open it → pencil → three
+# dots → Raw configuration editor → replace everything with this.
+#
+# Needs the resource /local/fuel-prices-card.js?v=1 and the Fuel Prices
+# integration (HACS, domain fuel_prices). The card finds every station sensor
+# itself, so adding or removing stations in the integration needs no change here.
+#
+# The fuel, distance filter, "Open now" and sort order you pick are remembered
+# per device (browser local storage), not in this YAML.
+
+title: Fuel
+views:
+  - title: Fuel prices
+    path: prices
+    icon: mdi:gas-station
+    type: panel          # one card, full width; the card goes to two columns from 880 px
+    cards:
+      - type: custom:fuel-prices-card
+        title: Fuel prices
+        fuel: E10                 # first fuel shown on a new device
+        home: zone.home           # distances are straight-line from here
+        radii: [3, 10]            # 3 mi = Colchester, 10 mi takes in Capel St Mary
+        # Best value = fill-up + fuel burnt on the round trip, against filling at
+        # the closest station. Set these to match the car.
+        tank: 50                  # litres per fill-up
+        mpg: 45                   # UK mpg (or l_per_100km: 6.3)
+        road_factor: 1.3          # road miles per straight-line mile
+        stale_days: 7             # older prices are flagged and left out of the tiles
+        history_days: 10          # the recorder keeps 10 days by default

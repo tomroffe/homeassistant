@@ -3,23 +3,52 @@
 # "Lighting", URL "dashboard-lighting". Open it → pencil → three dots → Raw
 # configuration editor → replace everything with this.
 #
-# Needs the resource /local/lighting-card.js?v=1
+# Needs the resource /local/lighting-card.js?v=2
 #
 # Lights, rooms and floors come from the area and floor registries, so
 # assigning a light to an area in HA is enough to move it here.
+#
+# Three tabs, each the same card filtered differently:
+#   House   - Ground and First floor, plus any light with no area ("Other")
+#   Annex   - the Annex floor (Annex Bedroom, Annex Office)
+#   Outside - the areas in `outside_areas`
+# The anchors below keep the three tabs agreeing on what counts as outside and
+# where the area-less lights go.
 
 title: Lighting
 views:
-  - title: Lights
+  - title: House
     path: lights
-    icon: mdi:lightbulb-group
+    icon: mdi:lamps
     type: panel          # one card, full width; the card lays rooms out in columns itself
     cards:
       - type: custom:lighting-card
-        # Areas shown under "Outside". Default: every area with no floor
-        # (Garden, Driveway). Check the area IDs in Settings → Areas.
-        # outside_areas: [front_garden, front_door, alleyway, garden, driveway]
-        # outside_name: Outside
+        floors: [ground_floor, first_floor, other]
+        # These areas move out of their floor and onto the Outside tab
+        outside_areas: &outside_areas [front_door, front_garden, alleyway, driveway, garden]
+        # Smart plugs with Christmas lights in. The plugs appear in their own
+        # rooms; switch.christmas_lights (packages/christmas_lights.yaml) has
+        # no area, so it shows under Other as the all-on / all-off control.
+        include:
+          - switch.christmas_lights
+          - switch.kitchen_smart_socket
+          - switch.library_christmas_star_light
+        # Names and icons, shared by all three tabs. The first two are lights
+        # with no area in HA: assign the device an area under Settings →
+        # Devices and those lines can go.
+        entities: &entities
+          light.desk_lamp: { area: annex_office, icon: mdi:desk-lamp }
+          light.driveway_floodlight: { area: driveway, icon: mdi:light-flood-down }
+          # Kitchen standing lamp: one tile for its three bulbs
+          # (light.standing_lamp, packages/standing_lamp.yaml)
+          light.standing_lamp: { icon: mdi:floor-lamp }
+          light.top_standing_lamp: { hide: true }
+          light.middle_standing_lamp: { hide: true }
+          light.bottom_standing_lamp: { hide: true }
+          switch.christmas_lights: { name: Stars, icon: mdi:star-outline }
+          switch.kitchen_smart_socket: { name: Christmas Star, icon: mdi:star-outline }
+          switch.library_christmas_star_light: { name: Christmas Star, icon: mdi:star-outline }
+          switch.annex_christmas_star_light: { name: Christmas Star, icon: mdi:star-outline }
         #
         # Smart plugs that power lamps (switch.*). Set `area` if the plug
         # isn't in one.
@@ -36,6 +65,28 @@ views:
         #   - { name: Relax, icon: mdi:sofa-outline, brightness: 40, kelvin: 2200 }
         #   - { name: Movie, icon: mdi:movie-open-outline, brightness: 15, kelvin: 2200 }
         #   - { name: Party, icon: mdi:party-popper, brightness: 80, hs_color: [300, 80] }
+
+  - title: Annex
+    path: annex
+    icon: mdi:home-floor-a
+    type: panel
+    cards:
+      - type: custom:lighting-card
+        floors: [annex]
+        outside_areas: *outside_areas
+        include:
+          - switch.annex_christmas_star_light
+        entities: *entities
+
+  - title: Outside
+    path: outside
+    icon: mdi:outdoor-lamp
+    type: panel
+    cards:
+      - type: custom:lighting-card
+        floors: [outside]
+        outside_areas: *outside_areas
+        entities: *entities
 
 # One room on another dashboard (e.g. the House view). Paste as a Manual card:
 #

@@ -1,5 +1,5 @@
 /**
- * lighting-card  (v1)
+ * lighting-card  (v2)
  * A Home Assistant Lovelace card for every light in the house, in the same
  * style as appliance-dial-card.
  *
@@ -20,7 +20,7 @@
  * no options are required. See README.md for the options.
  *
  * Install: copy to /config/www/lighting-card.js and add the resource
- * /local/lighting-card.js?v=1 (type: JavaScript module).
+ * /local/lighting-card.js?v=2 (type: JavaScript module).
  */
 
 const AMBER = "var(--amber-color, #ffc107)";
@@ -517,7 +517,8 @@ class LightingCard extends HTMLElement {
     if (want("outside")) {
       addSection("outside", c.outside_name || "Outside", "mdi:tree-outline", built.filter((r) => outsideSet.has(r.aid) && !used.has(r.aid)));
     }
-    const rest = built.filter((r) => !used.has(r.aid) && (!c.floors || (!r.floor && want("other"))));
+    // Outside areas stay out of "Other areas" even when `floors` leaves out outside
+    const rest = built.filter((r) => !used.has(r.aid) && !outsideSet.has(r.aid) && (!c.floors || (!r.floor && want("other"))));
     if (rest.length) addSection("other", hasFloors ? "Other areas" : "Rooms", "mdi:home-outline", rest);
     if (other.length && !c.areas && want("other")) {
       const tiles = unavailableLast(other).map((id) => lightUnit(id));

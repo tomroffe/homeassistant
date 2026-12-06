@@ -30,6 +30,14 @@
  *   heating-rooms-card passes each room's humidity_entity / temperature_entity /
  *   history_card on to that room's history panel (v6).
  *
+ *   v7: drag the dial handle round the arc to set the target (sent on release).
+ *   `light_entity` (v7, stats and rooms history): an illuminance sensor drawn as a soft
+ *   band along the bottom of the graph (log scale, like climate-overview-card), so you
+ *   can see day and night against the temperature curve.
+ *   `commit_delay` (ms, default 1000): how long the dial and number control tiles
+ *   wait after the last change before calling the service (e.g. 2000 for a Zigbee
+ *   wall thermostat).
+ *
  * Works with packages/hive_call_for_heat.yaml (v2).
  * Install: copy to /config/www/heating-dial-card.js and add the resource
  * /local/heating-dial-card.js (type: JavaScript module).
@@ -65,6 +73,8 @@ const HOUSE_DEFAULTS = {
   boost_timer: "timer.house_heating_boost",
   boost_hours_entity: "input_number.heating_boost_hours",
   pause_entity: "input_boolean.heating_pause_boiler_control",
+  boiler_off_timer: "timer.heating_boiler_off",
+  locked_entity: "input_text.heating_locked_rooms",
 };
 const COMMIT_DELAY = 1000; // wait for more -/+ taps before sending
 const PENDING_TIMEOUT = 15000; // give up waiting for the new target to show
@@ -130,7 +140,11 @@ const STYLE = `
   .track { stroke: color-mix(in srgb, var(--primary-text-color) 10%, transparent); }
   .fill { stroke: var(--dial-color); stroke-opacity: 0.45; display: none; transition: stroke-opacity 0.3s; }
   ha-card.heating .fill { stroke-opacity: 1; }
-  .handle { fill: #fff; stroke: var(--dial-color); stroke-width: 4; display: none; }
+  .handle { fill: #fff; stroke: var(--dial-color); stroke-width: 4; display: none; pointer-events: none; }
+  .cur { pointer-events: none; }
+  .hit { fill: none; stroke: transparent; stroke-width: 44; pointer-events: none; touch-action: none; }
+  ha-card.active:not(.dead) .hit { pointer-events: stroke; cursor: grab; }
+  ha-card.dragging .hit { cursor: grabbing; }
   ha-card.active .fill, ha-card.active .handle { display: inline; }
   .cur { fill: var(--primary-text-color); stroke: var(--card-background-color, #1c1c1c); stroke-width: 2; display: none; }
   ha-card.has-cur .cur { display: inline; }
@@ -213,12 +227,22 @@ const STYLE = `
   /* Room list */
   .rooms { margin-top: 12px; border-radius: 12px; padding: 4px 0; }
   .room {
-    display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto 52px; align-items: center; gap: 10px;
-    width: 100%; box-sizing: border-box; padding: 10px 14px; border-radius: 0; text-align: left;
+    display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto 52px 32px; align-items: center; gap: 10px;
+    width: 100%; box-sizing: border-box; padding: 6px 6px 6px 14px; min-height: 44px; border-radius: 0; text-align: left;
+    cursor: pointer;
   }
+  .room:focus-visible { outline: 2px solid var(--dial-color); outline-offset: -2px; }
   .room + .room { border-top: 1px solid color-mix(in srgb, var(--primary-text-color) 8%, transparent); }
   .room ha-icon { --mdc-icon-size: 18px; color: var(--secondary-text-color); }
-  .room.calling ha-icon { color: var(--dial-color); }
+  .room.calling .r-icon { color: var(--dial-color); }
+  .r-lock {
+    display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: none; border-radius: 50%;
+    background: none; cursor: pointer; opacity: 0.45;
+  }
+  .r-lock:hover { opacity: 0.8; background: color-mix(in srgb, var(--primary-text-color) 8%, transparent); }
+  .r-lock:focus-visible { outline: 2px solid var(--dial-color); opacity: 1; }
+  .room.locked .r-lock { opacity: 1; }
+  .room.locked .r-lock ha-icon { color: var(--dial-color); }
   .r-name { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .r-cur { font-size: 14px; font-variant-numeric: tabular-nums; }
   .r-hum, .r-tgt { font-size: 13px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; text-align: right; }
@@ -301,6 +325,7 @@ class HeatingDialCard extends HTMLElement {
     clearTimeout(this._commitTimer);
     this._pending = null;
     this._pendingCommitted = false;
+    this._dragging = false;
     this._optsKey = null;
     this._chipsKey = null;
     this._roomsKey = null;
@@ -316,13 +341,32 @@ class HeatingDialCard extends HTMLElement {
   }
 
   connectedCallback() {
-    clearInterval(this._timer);
-    this._timer = setInterval(() => this._update(), 30000); // keep the boost countdown moving
+    this._tickMs = null;
+    this._syncTicker(false);
   }
 
   disconnectedCallback() {
     clearInterval(this._timer);
+    this._tickMs = null;
     clearTimeout(this._commitTimer);
+    this._dragging = false;
+  }
+
+  // Keep countdowns moving: every second while the boiler-off countdown runs,
+  // otherwise every 30 s (enough for the boost minutes).
+  _syncTicker(fast) {
+    const ms = fast ? 1000 : 30000;
+    if (!this.isConnected || this._tickMs === ms) return;
+    clearInterval(this._timer);
+    this._tickMs = ms;
+    this._timer = setInterval(() => this._update(), ms);
+  }
+
+  // Seconds left on an active timer entity, or null.
+  _timerLeft(id) {
+    const t = id && this._hass.states[id];
+    const end = t?.state === "active" ? Date.parse(t.attributes.finishes_at) : NaN;
+    return Number.isNaN(end) ? null : Math.max(0, Math.ceil((end - Date.now()) / 1000));
   }
 
   getCardSize() {
@@ -347,9 +391,10 @@ class HeatingDialCard extends HTMLElement {
           <button class="more" title="More info"><ha-icon icon="mdi:dots-vertical"></ha-icon></button>
         </div>
         <div class="dial">
-          <svg viewBox="0 0 200 200" aria-hidden="true">
+          <svg class="dial-svg" viewBox="0 0 200 200" aria-hidden="true">
             <path class="track" d="${ARC}" pathLength="100"></path>
             <path class="fill" d="${ARC}" pathLength="100" stroke-dasharray="0 100"></path>
+            <path class="hit" d="${ARC}"></path>
             <circle class="cur" r="4" cx="40.6" cy="159.4"></circle>
             <circle class="handle" r="9" cx="40.6" cy="159.4"></circle>
           </svg>
@@ -425,6 +470,7 @@ class HeatingDialCard extends HTMLElement {
       this._moreInfo(this._house ? c.preset_entity : c.entity)
     );
     e.minus.addEventListener("click", () => this._nudge(-1));
+    this._bindDrag($(".hit"), $(".dial-svg"));
     e.plus.addEventListener("click", () => this._nudge(1));
     e.power.addEventListener("click", () => (this._house ? this._powerHouse() : this._powerRoom()));
     e.status.addEventListener("click", () => this._moreInfo(c.boiler_entity || c.pause_entity));
@@ -522,6 +568,7 @@ class HeatingDialCard extends HTMLElement {
     e.tHum.textContent = d.humidity != null ? `${Math.round(d.humidity)} %` : "";
 
     const dead = !!d.unavailable;
+    e.card.classList.toggle("dead", dead);
     e.minus.disabled = dead || (hasTarget && d.target <= d.min);
     e.plus.disabled = dead || (hasTarget && d.target >= d.max);
     e.power.disabled = dead;
@@ -538,6 +585,24 @@ class HeatingDialCard extends HTMLElement {
     return st ? num(st.state) : null;
   }
 
+  // Rooms that house presets leave alone (input_text of comma-separated entity IDs)
+  _locked() {
+    const st = this._hass.states[this._config.locked_entity];
+    if (!st || ["unknown", "unavailable"].includes(st.state)) return new Set();
+    return new Set(st.state.split(",").map((s) => s.trim()).filter(Boolean));
+  }
+
+  _toggleLock(id) {
+    const ent = this._config.locked_entity;
+    if (!this._hass.states[ent]) return;
+    const locked = this._locked();
+    if (locked.has(id)) locked.delete(id);
+    else locked.add(id);
+    const value = [...locked].join(",");
+    if (value.length > (num(this._hass.states[ent].attributes.max) ?? 255)) return;
+    this._hass.callService("input_text", "set_value", { entity_id: ent, value });
+  }
+
   _updateHouse() {
     const h = this._hass;
     const c = this._config;
@@ -548,13 +613,16 @@ class HeatingDialCard extends HTMLElement {
     const sts = ids.map((id) => h.states[id]).filter(Boolean);
     const avail = sts.filter((s) => !["unavailable", "unknown"].includes(s.state));
     const on = avail.filter((s) => s.state !== "off");
+    const locked = this._locked();
+    const lockedOn = on.filter((s) => locked.has(s.entity_id));
+    const free = on.filter((s) => !locked.has(s.entity_id)); // rooms the house preset controls
     const vals = (list, key) => list.map((s) => num(s.attributes[key])).filter((v) => v != null);
 
     const ps = h.states[c.preset_entity];
     const preset = ps?.state;
     const isOff = ps ? /^off$/i.test(preset) : on.length === 0;
     const presetTemp = isOff ? null : this._presetTemp(preset);
-    const targets = vals(on, "temperature");
+    const targets = vals(free, "temperature");
 
     // Clear a sent -/+ change once it shows up (or after a timeout)
     if (this._pending != null && this._pendingCommitted) {
@@ -594,16 +662,26 @@ class HeatingDialCard extends HTMLElement {
     });
 
     // Boiler status line
-    const adjusted = presetTemp == null ? 0 : on.filter((s) => num(s.attributes.temperature) !== presetTemp).length;
+    const adjusted = presetTemp == null ? 0 : free.filter((s) => num(s.attributes.temperature) !== presetTemp).length;
     let main;
     if (!sts.length) main = "No rooms found";
-    else if (isOff) main = "Heating off";
+    else if (isOff && !lockedOn.length) main = "Heating off";
     else if (calling.length) main = `Heating ${this._list(calling.map((s) => this._roomName(s)))}`;
     else main = "All rooms up to temperature";
+    // Hive is cloud-polled: after HA sets it low, hvac_action can say "heating" for ~2 min more.
+    const bTarget = num(boiler?.attributes.temperature);
+    const bCurrent = num(boiler?.attributes.current_temperature);
+    const stopping = firing && bTarget != null && bCurrent != null && bTarget < bCurrent;
+    const offIn = paused || !firing ? null : this._timerLeft(c.boiler_off_timer);
+    this._syncTicker(offIn != null);
     const subs = [];
     if (paused) subs.push("Boiler control paused");
+    else if (offIn != null) subs.push(`Boiler off in ${Math.floor(offIn / 60)}:${String(offIn % 60).padStart(2, "0")}`);
+    else if (stopping) subs.push("Boiler switching off");
     else if (boiler) subs.push(firing ? "Boiler on" : "Boiler off");
     if (adjusted && !isOff) subs.push(`${adjusted} ${adjusted === 1 ? "room" : "rooms"} set differently`);
+    const nLocked = ids.filter((id) => locked.has(id)).length;
+    if (nLocked) subs.push(`${nLocked} ${nLocked === 1 ? "room" : "rooms"} locked`);
     e.sMain.textContent = main;
     e.sSub.textContent = subs.join(", ");
     e.sSub.style.display = subs.length ? "" : "none";
@@ -777,17 +855,44 @@ class HeatingDialCard extends HTMLElement {
         return;
       }
       this._roomRows = ids.map((id) => {
-        const b = document.createElement("button");
+        // Row is a div so the lock can be its own button (no nested buttons)
+        const b = document.createElement("div");
         b.className = "room";
-        b.innerHTML = `<ha-icon icon="mdi:radiator"></ha-icon><span class="r-name"></span>
-          <span class="r-cur"></span><span class="r-hum"></span><span class="r-tgt"></span>`;
+        b.tabIndex = 0;
+        b.setAttribute("role", "button");
+        b.innerHTML = `<ha-icon class="r-icon" icon="mdi:radiator"></ha-icon><span class="r-name"></span>
+          <span class="r-cur"></span><span class="r-hum"></span><span class="r-tgt"></span>
+          <button class="r-lock" type="button"><ha-icon icon="mdi:lock-open-variant-outline"></ha-icon></button>`;
         b.addEventListener("click", () => this._moreInfo(id));
+        b.addEventListener("keydown", (ev) => {
+          if (ev.target === b && (ev.key === "Enter" || ev.key === " ")) {
+            ev.preventDefault();
+            this._moreInfo(id);
+          }
+        });
         const $ = (s) => b.querySelector(s);
-        return { id, el: b, name: $(".r-name"), cur: $(".r-cur"), hum: $(".r-hum"), tgt: $(".r-tgt") };
+        const lock = $(".r-lock");
+        lock.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          this._toggleLock(id);
+        });
+        return {
+          id, el: b, name: $(".r-name"), cur: $(".r-cur"), hum: $(".r-hum"), tgt: $(".r-tgt"),
+          lock, lockIcon: lock.querySelector("ha-icon"),
+        };
       });
       e.rooms.replaceChildren(...this._roomRows.map((r) => r.el));
     }
+    const locked = this._locked();
+    const canLock = !!h.states[this._config.locked_entity];
     for (const r of this._roomRows) {
+      const isLocked = locked.has(r.id);
+      r.el.classList.toggle("locked", isLocked);
+      r.lock.style.visibility = canLock ? "" : "hidden";
+      r.lockIcon.setAttribute("icon", isLocked ? "mdi:lock" : "mdi:lock-open-variant-outline");
+      r.lock.setAttribute("aria-pressed", String(isLocked));
+      r.lock.title = isLocked ? "Locked: house presets leave this room alone. Tap to unlock" : "Lock this room's temperature";
+      r.lock.setAttribute("aria-label", r.lock.title);
       const st = h.states[r.id];
       const a = st?.attributes || {};
       const dead = !st || ["unavailable", "unknown"].includes(st.state);
@@ -869,15 +974,74 @@ class HeatingDialCard extends HTMLElement {
   _nudge(dir) {
     const d = this._dialState;
     if (!d) return;
-    const step = num(this._config.step) ?? num(this._hass.states[this._config.entity]?.attributes.target_temp_step) ?? 0.5;
+    const step = this._tempStep();
     const base = this._pending ?? d.target ?? (d.current != null ? Math.round(d.current / step) * step : 20);
-    const next = Math.min(d.max, Math.max(d.min, Math.round((base + dir * step) / step) * step));
-    this._pending = Number(next.toFixed(2));
+    this._setPending(base + dir * step);
+  }
+
+  _tempStep() {
+    return num(this._config.step) ?? num(this._hass.states[this._config.entity]?.attributes.target_temp_step) ?? 0.5;
+  }
+
+  _delay() {
+    return num(this._config.commit_delay) ?? COMMIT_DELAY;
+  }
+
+  // Hold a new target on screen; send it after commit_delay unless `schedule` is false (mid-drag).
+  _setPending(v, schedule = true) {
+    const d = this._dialState;
+    if (!d || v == null) return;
+    const step = this._tempStep();
+    const next = Number(Math.min(d.max, Math.max(d.min, Math.round(v / step) * step)).toFixed(2));
+    const changed = next !== this._pending || this._pendingCommitted;
+    this._pending = next;
     this._pendingCommitted = false;
     this._pendingAt = Date.now();
     clearTimeout(this._commitTimer);
-    this._commitTimer = setTimeout(() => this._commit(), COMMIT_DELAY);
-    this._update();
+    if (schedule) this._commitTimer = setTimeout(() => this._commit(), this._delay());
+    if (changed) this._update();
+  }
+
+  /* ---------- drag the dial ---------- */
+
+  _bindDrag(hit, svg) {
+    const end = () => {
+      if (!this._dragging) return;
+      this._dragging = false;
+      this._els.card.classList.remove("dragging");
+      if (this._pending != null && !this._pendingCommitted) this._setPending(this._pending);
+    };
+    // iOS: stop the page scrolling when a drag starts on the ring
+    hit.addEventListener("touchstart", (ev) => ev.preventDefault(), { passive: false });
+    hit.addEventListener("pointerdown", (ev) => {
+      const d = this._dialState;
+      if (!d || d.target == null || this._els.card.classList.contains("dead")) return;
+      if (ev.button != null && ev.button !== 0) return;
+      ev.preventDefault();
+      try { hit.setPointerCapture(ev.pointerId); } catch (_) {}
+      this._dragging = true;
+      this._els.card.classList.add("dragging");
+      this._dragTo(ev, svg);
+    });
+    hit.addEventListener("pointermove", (ev) => {
+      if (this._dragging) this._dragTo(ev, svg);
+    });
+    hit.addEventListener("pointerup", end);
+    hit.addEventListener("pointercancel", end);
+    hit.addEventListener("lostpointercapture", end);
+  }
+
+  _dragTo(ev, svg) {
+    const d = this._dialState;
+    if (!d) return;
+    const box = svg.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    const x = ((ev.clientX - box.left) / box.width) * 200 - 100;
+    const y = ((ev.clientY - box.top) / box.height) * 200 - 100;
+    // Arc runs clockwise from 135° (bottom left) through 270° to 45° (bottom right)
+    let rel = ((Math.atan2(y, x) * 180) / Math.PI - 135 + 720) % 360;
+    if (rel > 270) rel = rel < 315 ? 270 : 0; // in the gap: snap to the nearer end
+    this._setPending(d.min + (rel / 270) * (d.max - d.min), false);
   }
 
   async _commit() {
@@ -1089,7 +1253,12 @@ class HeatingDialCard extends HTMLElement {
         continue;
       }
 
-      it.vtext.textContent = this._fmt(st);
+      if (it.pending != null && it.sent) {
+        if (Number(st.state) === it.pending || Date.now() - it.pendingAt > PENDING_TIMEOUT) it.pending = null;
+      }
+      it.vtext.textContent = it.type === "number" && it.pending != null
+        ? this._fmt(st, String(it.pending))
+        : this._fmt(st);
 
       if (it.type === "select") {
         const opts = st.attributes.options || [];
@@ -1101,7 +1270,7 @@ class HeatingDialCard extends HTMLElement {
         }
         if (this.shadowRoot.activeElement !== it.select) it.select.value = st.state;
       } else if (it.type === "number") {
-        const v = Number(st.state);
+        const v = it.pending ?? Number(st.state);
         it.minus.disabled = !(v > (st.attributes.min ?? -Infinity));
         it.plus.disabled = !(v < (st.attributes.max ?? Infinity));
       }
@@ -1113,10 +1282,21 @@ class HeatingDialCard extends HTMLElement {
     if (!st) return;
     const { min = -Infinity, max = Infinity, step = 1 } = st.attributes;
     const decimals = (String(step).split(".")[1] || "").length;
-    const cur = Number(st.state);
+    const cur = it.pending ?? Number(st.state);
     const next = Number(Math.min(max, Math.max(min, cur + dir * step)).toFixed(decimals));
     if (Number.isNaN(next) || next === cur) return;
-    this._hass.callService(it.domain, "set_value", { entity_id: it.cfg.entity, value: next });
+    it.pending = next;
+    it.sent = false;
+    it.pendingAt = Date.now();
+    clearTimeout(it.timer);
+    it.timer = setTimeout(() => {
+      it.sent = true;
+      it.pendingAt = Date.now();
+      this._hass
+        .callService(it.domain, "set_value", { entity_id: it.cfg.entity, value: it.pending })
+        .catch?.(() => { it.pending = null; this._update(); });
+    }, this._delay());
+    this._update();
   }
 
   // "Library Radiator battery" -> "Radiator battery"
@@ -1198,6 +1378,7 @@ class HeatingRoomsCard extends HTMLElement {
         hist.setConfig({
           hours: c.history_hours || 24,
           ...(c.outdoor_entity ? { outdoor_entity: c.outdoor_entity } : {}),
+          ...(c.light_entity ? { light_entity: c.light_entity } : {}),
           ...(c.history_card || {}),
           // per-room sensor overrides apply to the history panel too (v6)
           ...(item.humidity_entity ? { humidity_entity: item.humidity_entity } : {}),
@@ -1255,6 +1436,7 @@ const STATS_STYLE = `
   .sw.g { background: color-mix(in srgb, var(--primary-text-color) 50%, transparent); }
   .sw.h { background: var(--hum-color); }
   .sw.b { height: 10px; border-radius: 2px; background: color-mix(in srgb, var(--temp-color) 30%, transparent); }
+  .sw.l { height: 10px; border-radius: 2px; background: color-mix(in srgb, var(--light-color) 45%, transparent); }
   .when { color: var(--primary-text-color); font-weight: 500; }
   .ranges { display: flex; flex: none; padding: 2px; border-radius: 10px; background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
   .ranges button {
@@ -1267,6 +1449,7 @@ const STATS_STYLE = `
   .plot { position: relative; height: 128px; margin: 10px 0 0; padding: 0 30px; touch-action: pan-y; cursor: crosshair; }
   .plot svg { display: block; width: 100%; height: 112px; overflow: visible; }
   .band { fill: color-mix(in srgb, var(--temp-color) 18%, transparent); }
+  .lux { fill: var(--light-color); stroke: none; opacity: 0.22; }
   .grid line { stroke: color-mix(in srgb, var(--primary-text-color) 8%, transparent); vector-effect: non-scaling-stroke; }
   .tline, .hline, .gline { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
   .tline { stroke: var(--temp-color); stroke-width: 2; }
@@ -1300,6 +1483,7 @@ class HeatingStatsCard extends HTMLElement {
     this._config = {
       temp_color: HEAT,
       humidity_color: "var(--blue-color, #2196f3)",
+      light_color: "#ffca28",
       demand_entity: "binary_sensor.heat_demand",
       ranges: [6, 24, 72],
       hours: 24,
@@ -1343,6 +1527,7 @@ class HeatingStatsCard extends HTMLElement {
             <span class="lg lg-g" title="Target"><span class="sw g"></span><b class="v-g">–</b></span>
             <span class="lg" title="Humidity"><span class="sw h"></span><b class="v-h">–</b></span>
             <span class="lg"><span class="sw b"></span><span class="v-b">Heating</span></span>
+            <span class="lg lg-l" title="Light"><span class="sw l"></span><b class="v-l">–</b></span>
             <span class="lg v-o"></span>
           </div>
           <div class="ranges" role="group" aria-label="Time range"></div>
@@ -1353,7 +1538,10 @@ class HeatingStatsCard extends HTMLElement {
     this._els = {
       card: $("ha-card"), when: $(".when"), vt: $(".v-t"), vg: $(".v-g"), lgG: $(".lg-g"),
       vh: $(".v-h"), vb: $(".v-b"), vo: $(".v-o"), ranges: $(".ranges"), body: $(".body"),
+      lgL: $(".lg-l"), vl: $(".v-l"),
     };
+    this._els.card.style.setProperty("--light-color", c.light_color);
+    this._els.lgL.style.display = c.light_entity ? "" : "none";
     this._els.card.style.setProperty("--temp-color", c.temp_color);
     this._els.card.style.setProperty("--hum-color", c.humidity_color);
     this._els.lgG.style.display = this._room ? "" : "none";
@@ -1382,7 +1570,9 @@ class HeatingStatsCard extends HTMLElement {
     const start = end - this._hours * HOUR;
     const rooms = this._room ? [] : findRooms(h, c);
     const heatId = c.boiler_entity && h.states[c.boiler_entity] ? c.boiler_entity : c.demand_entity;
-    const ids = (this._room ? [c.entity, c.outdoor_entity, c.humidity_entity, c.temperature_entity] : [...rooms, heatId]).filter((x) => x && h.states[x]);
+    const ids = (this._room ? [c.entity, c.outdoor_entity, c.humidity_entity, c.temperature_entity] : [...rooms, heatId])
+      .concat(c.light_entity || [])
+      .filter((x) => x && h.states[x]);
     try {
       const res = ids.length
         ? await h.callWS({
@@ -1399,6 +1589,13 @@ class HeatingStatsCard extends HTMLElement {
       this._data = this._room
         ? this._processRoom(res || {}, start, end)
         : this._processHouse(res || {}, rooms, heatId, start, end);
+      if (c.light_entity) {
+        const ls = this._series((res || {})[c.light_entity]);
+        this._data.light = this._data.times.map((t) => {
+          const e = this._live(this._at(ls, t));
+          return e ? num(e.s) : null;
+        });
+      }
     } catch (err) {
       console.warn("heating-stats-card: could not load history", err);
       if (id === this._fetchId) this._data = { error: true };
@@ -1661,6 +1858,14 @@ class HeatingStatsCard extends HTMLElement {
       return parts.map((p) => `<polyline class="${cls}" points="${p.join(" ")}"></polyline>`).join("");
     };
 
+    // Light: log scale band along the bottom third, so day and night show behind the curves
+    let lux = "";
+    if (d.light && d.light.some((v) => v != null)) {
+      const maxL = Math.log10(Math.max(10, ...d.light.filter((v) => v != null)) + 1);
+      const yL = (v) => (100 - (Math.log10(Math.max(0, v) + 1) / maxL) * 34).toFixed(2);
+      const pts = d.light.map((v, i) => `${x(d.times[i])},${v == null ? 100 : yL(v)}`).join(" ");
+      lux = `<polygon class="lux" points="0,100 ${pts} ${W},100"></polygon>`;
+    }
     const bands = d.runs.map((r) => `<rect class="band" x="${x(r.start)}" y="0" width="${Math.max(1.5, x(r.end) - x(r.start))}" height="100"></rect>`).join("");
     const gl = d.target ? lines(d.target, yT, "gline") : "";
     const hl = d.hMin != null ? lines(d.hum, yH, "hline") : "";
@@ -1671,7 +1876,7 @@ class HeatingStatsCard extends HTMLElement {
       <div class="plot">
         <svg viewBox="0 0 ${W} 100" preserveAspectRatio="none" aria-hidden="true">
           <g class="grid"><line x1="0" x2="${W}" y1="4" y2="4"></line><line x1="0" x2="${W}" y1="50" y2="50"></line><line x1="0" x2="${W}" y1="96" y2="96"></line></g>
-          ${bands}${hl}${gl}${tl}
+          ${lux}${bands}${hl}${gl}${tl}
         </svg>
         <div class="cursor"></div>
         <span class="ax tl">${this._n(tHi)}°</span><span class="ax bl">${this._n(tLo)}°</span>
@@ -1713,8 +1918,10 @@ class HeatingStatsCard extends HTMLElement {
     const c = this._config;
     const d = this._data;
     let t, hum, tgt, heating, when;
+    let lux = c.light_entity ? num(h.states[c.light_entity]?.state) : null;
     if (idx != null && d?.times) {
       const at = d.times[idx];
+      lux = d.light ? d.light[idx] : null;
       t = d.temp[idx];
       hum = d.hum[idx];
       tgt = d.target ? d.target[idx] : null;
@@ -1746,6 +1953,11 @@ class HeatingStatsCard extends HTMLElement {
     const ov = o ? num(o.state) : null;
     e.vo.textContent = ov != null ? `Outside ${this._n(ov)}°` : "";
     e.vo.style.display = ov != null ? "" : "none";
+    if (c.light_entity) {
+      e.vl.textContent = lux != null
+        ? `${new Intl.NumberFormat(h?.locale?.language, { maximumFractionDigits: 0 }).format(lux)} lx`
+        : "–";
+    }
   }
 
   _cell(label, value, sub, live, title) {

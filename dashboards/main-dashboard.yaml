@@ -5,14 +5,14 @@
 # Needs these resources (Settings → Dashboards → ⋮ → Resources):
 #   /local/waste-collection-card.js?v=3
 #   /local/climate-overview-card.js?v=1
-#   /local/heating-dial-card.js?v=6
+#   /local/heating-dial-card.js?v=10
 #   /local/weather-forecast-card.js?v=2
 #   /local/outdoor-sensors-card.js?v=1
 #   /local/air-quality-card.js?v=1
 #   /local/travel-time-card.js?v=1
 #   /local/appliance-dial-card.js?v=6
 #   /local/energy-usage-card.js?v=1
-#   /local/motion-activity-card.js?v=2
+#   /local/motion-activity-card.js?v=3
 #
 # sensor.nexus_th_4_temperature is the Nexus-TH on the house (rtl-haos). If it
 # shows "Not found" after a battery change, the sensor has probably picked a new
@@ -255,7 +255,7 @@ views:
               - type: light-color-favorites
             features_position: bottom
       # Annex heating: its own wall thermostat (in the office), separate from Hive.
-      # Same cards as Heating dashboard > Annex; needs heating-dial-card.js?v=6.
+      # Same cards as Heating dashboard > Annex; needs heating-dial-card.js?v=10.
       - type: grid
         cards:
           - type: heading
@@ -265,6 +265,7 @@ views:
           - type: custom:heating-dial-card
             entity: climate.annex_thermostat
             show_name: false
+            commit_delay: 2000
             humidity_entity: sensor.annex_average_humidity
             dial_size: 240
             grid_options:
@@ -312,6 +313,7 @@ views:
             grid_options:
               columns: full
           - type: custom:heating-stats-card
+            light_entity: sensor.driveway_motion_sensor_illuminance # day/night band on the graph (card v7)
             entity: climate.annex_thermostat
             humidity_entity: sensor.annex_average_humidity
             outdoor_entity: sensor.driveway_motion_sensor_temperature
@@ -375,6 +377,9 @@ views:
               - binary_sensor.parking_motion
               - binary_sensor.parking_person_detected
               - binary_sensor.parking_vehicle_detected
+            lights:
+              - entity: light.driveway_floodlight
+                name: Floodlight
             camera_entity: camera.parking_high_resolution_channel
             title: Car Park Motion Detection
             hours: 24
@@ -397,6 +402,9 @@ views:
         cards:
           - type: custom:motion-activity-card
             entity: binary_sensor.back_gate_person_detected
+            lights:
+              - entity: light.alleyway
+                name: Alleyway light
             camera_entity: camera.back_gate_high_resolution_channel
             title: Back Gate Motion Detection
             hours: 24
