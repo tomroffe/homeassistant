@@ -1,5 +1,5 @@
 /**
- * heating-dial-card  (v6)
+ * heating-dial-card  (v9)
  * Companion to appliance-dial-card, with the same thermostat-style look.
  *
  * custom:heating-dial-card
@@ -37,6 +37,14 @@
  *   `commit_delay` (ms, default 1000): how long the dial and number control tiles
  *   wait after the last change before calling the service (e.g. 2000 for a Zigbee
  *   wall thermostat).
+ *
+ *   v9: rooms with more than one radiator. The TRVs come from the Better Thermostat
+ *   entity (calibrator_health / batteries), or a `radiators:` list (entity IDs or
+ *   { entity, name }). The room dial lists each radiator with its own state (Heating /
+ *   Idle / Off) and battery; the room history panel adds a strip per radiator under the
+ *   graph with that valve's open periods and time. `show_radiators`: true also shows a
+ *   single radiator, false hides them (default: only rooms with two or more).
+ *   heating-rooms-card passes a room's `radiators` / `show_radiators` to both cards.
  *
  * Works with packages/hive_call_for_heat.yaml (v2).
  * Install: copy to /config/www/heating-dial-card.js and add the resource
@@ -108,6 +116,63 @@ function findRooms(hass, cfg) {
   return ids.filter((id) => !ex.has(id));
 }
 
+/** An object attribute, or one Better Thermostat stores as a JSON string (e.g. `batteries`). */
+function parseObj(v) {
+  if (v && typeof v === "object") return v;
+  if (typeof v !== "string" || !v) return null;
+  try {
+    const o = JSON.parse(v);
+    return o && typeof o === "object" ? o : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+
+/**
+ * The radiators (TRVs) in a room (v9): the card's `radiators:` list, else the TRVs the
+ * Better Thermostat entity controls (keys of calibrator_health, or the climate entries
+ * in batteries). Returns [{ entity, name? }] in Better Thermostat's order.
+ */
+function findRadiators(hass, cfg) {
+  if (Array.isArray(cfg.radiators)) {
+    return cfg.radiators.map((r) => (typeof r === "string" ? { entity: r } : r)).filter((r) => r?.entity);
+  }
+  const a = hass?.states[cfg.entity]?.attributes || {};
+  let ids = Object.keys(parseObj(a.calibrator_health) || {});
+  if (!ids.length) ids = Object.keys(parseObj(a.batteries) || {});
+  return ids.filter((id) => id.startsWith("climate.") && id !== cfg.entity).map((entity) => ({ entity }));
+}
+
+/** `show_radiators`: true always, false never, otherwise only for rooms with two or more. */
+function showRadiators(cfg, rads) {
+  if (cfg.show_radiators === true) return rads.length > 0;
+  if (cfg.show_radiators === false) return false;
+  return rads.length > 1;
+}
+
+/** "Living Room Large Radiator Thermostat" -> "Large Radiator" (or the configured name). */
+function radiatorName(hass, rad, roomName) {
+  if (rad.name) return rad.name;
+  let n = hass?.states[rad.entity]?.attributes.friendly_name || rad.entity.split(".")[1].replace(/_/g, " ");
+  if (roomName && n.toLowerCase().startsWith(`${roomName.toLowerCase()} `)) n = n.slice(roomName.length + 1);
+  n = n.replace(/\s+thermostat$/i, "") || n;
+  return n.charAt(0).toUpperCase() + n.slice(1);
+}
+
+/** Battery % for a TRV, from the battery sensor Better Thermostat lists for it. */
+function radiatorBattery(hass, roomEntity, trv) {
+  const b = parseObj(hass?.states[roomEntity]?.attributes.batteries)?.[trv];
+  const live = b?.battery_id ? num(hass.states[b.battery_id]?.state) : null;
+  return live ?? num(b?.battery);
+}
+
+function batteryIcon(pct) {
+  const lvl = Math.round(pct / 10) * 10;
+  return lvl >= 100 ? "mdi:battery" : lvl <= 0 ? "mdi:battery-outline" : `mdi:battery-${lvl}`;
+}
+
 /** A room is calling for heat when its valve is heating or it is clearly below target. */
 function isCalling(st) {
   if (!st || ["off", "unavailable", "unknown"].includes(st.state)) return false;
@@ -175,7 +240,7 @@ const STYLE = `
   .round.power.on { color: var(--dial-color); border-color: color-mix(in srgb, var(--dial-color) 60%, transparent); }
 
   /* Shared pill background */
-  .status, .chip, .rooms, .select-row, .ctl {
+  .status, .chip, .rooms, .rads, .select-row, .ctl {
     background: color-mix(in srgb, var(--primary-text-color) 6%, transparent);
   }
 
@@ -249,6 +314,23 @@ const STYLE = `
   .room.off .r-tgt { font-style: italic; }
   .room.unavailable { opacity: 0.45; }
   .r-empty { padding: 14px; font-size: 13px; color: var(--secondary-text-color); }
+
+  /* Radiators in this room (v9) */
+  .rads { margin-top: 12px; border-radius: 12px; padding: 4px 0; }
+  .rad {
+    display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; align-items: center; gap: 10px;
+    width: 100%; box-sizing: border-box; min-height: 40px; padding: 4px 14px; border-radius: 0; text-align: left;
+  }
+  .rad:focus-visible { outline: 2px solid var(--dial-color); outline-offset: -2px; }
+  .rad + .rad { border-top: 1px solid color-mix(in srgb, var(--primary-text-color) 8%, transparent); }
+  .rad ha-icon { --mdc-icon-size: 18px; color: var(--secondary-text-color); }
+  .rad.heating .rd-icon, .rad.heating .rd-state { color: var(--dial-color); }
+  .rd-name { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rd-state { font-size: 13px; color: var(--secondary-text-color); white-space: nowrap; }
+  .rd-bat { display: flex; align-items: center; gap: 2px; min-width: 52px; justify-content: flex-end; font-size: 13px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .rd-bat ha-icon { --mdc-icon-size: 16px; }
+  .rad.low .rd-bat, .rad.low .rd-bat ha-icon { color: var(--error-color, #db4437); }
+  .rad.unavailable { opacity: 0.45; }
 
   /* Room preset pill */
   .select-row {
@@ -329,6 +411,8 @@ class HeatingDialCard extends HTMLElement {
     this._optsKey = null;
     this._chipsKey = null;
     this._roomsKey = null;
+    this._radsKey = null;
+    this._radRows = [];
     this._ctl = null;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this._render();
@@ -371,7 +455,7 @@ class HeatingDialCard extends HTMLElement {
 
   getCardSize() {
     const tiles = Math.ceil((this._config?.controls?.length || 0) / 2);
-    if (!this._house) return 8 + tiles;
+    if (!this._house) return 8 + tiles + (this._radRows?.length || 0);
     return 10 + (this._config?.show_rooms ? (this._roomRows?.length || 4) : 0) + tiles;
   }
 
@@ -423,6 +507,7 @@ class HeatingDialCard extends HTMLElement {
           <ha-icon icon="mdi:menu-down"></ha-icon>
         </div>
         <div class="rooms"></div>
+        <div class="rads" role="group" aria-label="Radiators"></div>
         <div class="controls"></div>
       </ha-card>`;
 
@@ -451,6 +536,7 @@ class HeatingDialCard extends HTMLElement {
       selectRow: $(".select-row"),
       select: $(".select-row select"),
       rooms: $(".rooms"),
+      rads: $(".rads"),
       controls: $(".controls"),
     };
     const e = this._els;
@@ -465,6 +551,7 @@ class HeatingDialCard extends HTMLElement {
     e.rooms.style.display = this._house && c.show_rooms ? "" : "none";
     e.card.classList.toggle("noname", c.show_name === false);
     e.selectRow.style.display = "none";
+    e.rads.style.display = "none";
 
     $(".more").addEventListener("click", () =>
       this._moreInfo(this._house ? c.preset_entity : c.entity)
@@ -921,6 +1008,7 @@ class HeatingDialCard extends HTMLElement {
     e.name.textContent = c.name || st?.attributes.friendly_name || c.entity;
     if (!st) {
       this._dialState = null;
+      e.rads.style.display = "none";
       this._paintDial({ target: null, min: 5, max: 30, off: true, label: "Entity not found", unavailable: true });
       return;
     }
@@ -966,6 +1054,63 @@ class HeatingDialCard extends HTMLElement {
       }
       if (this.shadowRoot.activeElement !== e.select) e.select.value = a.preset_mode ?? "none";
       e.selectRow.classList.toggle("set", !!a.preset_mode && a.preset_mode !== "none");
+    }
+
+    this._updateRadiators();
+  }
+
+  /* ----- radiators (TRVs) in this room (v9) ----- */
+
+  _updateRadiators() {
+    const h = this._hass;
+    const c = this._config;
+    const e = this._els;
+    const rads = findRadiators(h, c);
+    const show = showRadiators(c, rads);
+    e.rads.style.display = show ? "" : "none";
+    if (!show) {
+      this._radRows = [];
+      this._radsKey = null;
+      return;
+    }
+    const key = rads.map((r) => `${r.entity}=${r.name || ""}`).join("|");
+    if (key !== this._radsKey) {
+      this._radsKey = key;
+      this._radRows = rads.map((rad) => {
+        const b = document.createElement("button");
+        b.className = "rad";
+        b.innerHTML = `<ha-icon class="rd-icon" icon="mdi:radiator"></ha-icon><span class="rd-name"></span>
+          <span class="rd-state"></span><span class="rd-bat"><ha-icon></ha-icon><span class="rd-pct"></span></span>`;
+        b.addEventListener("click", () => this._moreInfo(rad.entity));
+        const $ = (s) => b.querySelector(s);
+        return {
+          rad, el: b, name: $(".rd-name"), state: $(".rd-state"), bat: $(".rd-bat"),
+          batIcon: $(".rd-bat ha-icon"), pct: $(".rd-pct"),
+        };
+      });
+      e.rads.replaceChildren(...this._radRows.map((r) => r.el));
+    }
+    const room = c.name || h.states[c.entity]?.attributes.friendly_name;
+    for (const r of this._radRows) {
+      const st = h.states[r.rad.entity];
+      const a = st?.attributes || {};
+      const dead = !st || ["unavailable", "unknown"].includes(st.state);
+      const off = st?.state === "off";
+      const name = radiatorName(h, r.rad, room);
+      const state = !st ? "Not found" : dead ? "Unavailable" : off ? "Off"
+        : a.hvac_action ? this._fmtAttr(st, "hvac_action") : this._fmt(st);
+      const bat = radiatorBattery(h, c.entity, r.rad.entity);
+      r.name.textContent = name;
+      r.state.textContent = state;
+      r.bat.style.visibility = bat != null ? "" : "hidden";
+      if (bat != null) {
+        r.pct.textContent = `${Math.round(bat)}%`;
+        r.batIcon.setAttribute("icon", batteryIcon(bat));
+      }
+      r.el.classList.toggle("heating", !dead && !off && a.hvac_action === "heating");
+      r.el.classList.toggle("low", bat != null && bat <= 20);
+      r.el.classList.toggle("unavailable", dead);
+      r.el.title = `${name}: ${state}${bat != null ? `, battery ${Math.round(bat)}%` : ""}`;
     }
   }
 
@@ -1383,6 +1528,8 @@ class HeatingRoomsCard extends HTMLElement {
           // per-room sensor overrides apply to the history panel too (v6)
           ...(item.humidity_entity ? { humidity_entity: item.humidity_entity } : {}),
           ...(item.temperature_entity ? { temperature_entity: item.temperature_entity } : {}),
+          ...(item.radiators ? { radiators: item.radiators } : {}),
+          ...(item.show_radiators != null ? { show_radiators: item.show_radiators } : {}),
           ...(item.history_card || {}),
           entity: item.entity,
         });
@@ -1463,6 +1610,18 @@ const STATS_STYLE = `
   .ax.tl, .ax.tr { top: 0; }
   .ax.bl, .ax.br { top: 102px; }
   .times { position: absolute; left: 30px; right: 30px; bottom: 0; display: flex; justify-content: space-between; font-size: 11px; color: var(--secondary-text-color); pointer-events: none; }
+
+  /* Each radiator's own valve-open periods, on the graph's time axis (v9) */
+  .rads { display: grid; gap: 5px; margin-top: 8px; padding: 0 30px; }
+  .rad-cap { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; line-height: 1.3; color: var(--secondary-text-color); }
+  .rad-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rad-time { flex: none; font-variant-numeric: tabular-nums; }
+  .rad.live .rad-time { color: var(--temp-color); }
+  .rad-bar {
+    display: block; width: 100%; height: 6px; margin-top: 2px; border-radius: 3px; overflow: hidden;
+    background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
+  }
+  .rad-bar rect { fill: var(--temp-color); opacity: 0.75; }
 
   .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
   @container (max-width: 420px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -1569,8 +1728,12 @@ class HeatingStatsCard extends HTMLElement {
     const end = Date.now();
     const start = end - this._hours * HOUR;
     const rooms = this._room ? [] : findRooms(h, c);
+    const allRads = this._room ? findRadiators(h, c) : [];
+    const rads = showRadiators(c, allRads) ? allRads : [];
     const heatId = c.boiler_entity && h.states[c.boiler_entity] ? c.boiler_entity : c.demand_entity;
-    const ids = (this._room ? [c.entity, c.outdoor_entity, c.humidity_entity, c.temperature_entity] : [...rooms, heatId])
+    const ids = (this._room
+      ? [c.entity, c.outdoor_entity, c.humidity_entity, c.temperature_entity, ...rads.map((r) => r.entity)]
+      : [...rooms, heatId])
       .concat(c.light_entity || [])
       .filter((x) => x && h.states[x]);
     try {
@@ -1587,7 +1750,7 @@ class HeatingStatsCard extends HTMLElement {
         : {};
       if (id !== this._fetchId) return;
       this._data = this._room
-        ? this._processRoom(res || {}, start, end)
+        ? this._processRoom(res || {}, start, end, rads)
         : this._processHouse(res || {}, rooms, heatId, start, end);
       if (c.light_entity) {
         const ls = this._series((res || {})[c.light_entity]);
@@ -1694,7 +1857,7 @@ class HeatingStatsCard extends HTMLElement {
     return { start, end, times, temp, hum, target: null, runs, total, last, gain, tMin, tMax, hMin, hMax, hasHeat: hs.length > 0 };
   }
 
-  _processRoom(res, start, end) {
+  _processRoom(res, start, end, rads = []) {
     const c = this._config;
     const rs = this._series(res[c.entity]);
     const os = c.outdoor_entity ? this._series(res[c.outdoor_entity]) : [];
@@ -1728,6 +1891,14 @@ class HeatingStatsCard extends HTMLElement {
     // Valve (room) heating periods
     const runs = this._runs(rs, (e) => e.a?.hvac_action === "heating", start, end);
     const total = runs.reduce((a, r) => a + (r.end - r.start), 0);
+
+    // Each radiator's own valve (v9): Better Thermostat's room action can say idle while
+    // one TRV is still open (e.g. its boost button was pressed)
+    const radiators = rads.map((rad) => {
+      const s = this._series(res[rad.entity]);
+      const rr = this._runs(s, (e) => e.s !== "off" && e.a?.hvac_action === "heating", start, end);
+      return { ...rad, runs: rr, total: rr.reduce((a, r) => a + (r.end - r.start), 0), has: s.length > 0 };
+    });
 
     // On target: share of time within ±0.5 °C, and average deviation
     let nT = 0, inT = 0, dev = 0;
@@ -1784,7 +1955,7 @@ class HeatingStatsCard extends HTMLElement {
     const [hMin, hMax, hAvg] = this._range(hum);
     const [gMin, gMax] = this._range(target);
     return {
-      start, end, times, temp, hum, target, runs, total,
+      start, end, times, temp, hum, target, runs, total, radiators,
       tMin, tMax, tAvg, hMin, hMax, hAvg, gMin, gMax,
       onTarget: nT ? inT / nT : null,
       dev: nT ? dev / nT : null,
@@ -1883,6 +2054,7 @@ class HeatingStatsCard extends HTMLElement {
         ${d.hMin != null ? `<span class="ax tr">${hHi}%</span><span class="ax br">${hLo}%</span>` : ""}
         <div class="times"><span>${this._time(d.start, multiDay)}</span><span>${this._time(d.start + span / 2, multiDay)}</span><span>Now</span></div>
       </div>
+      ${this._radiatorStrips(x, W)}
       <div class="stats"></div>`;
 
     if (this._room) this._paintRoomStats();
@@ -1960,8 +2132,30 @@ class HeatingStatsCard extends HTMLElement {
     }
   }
 
+  /** One strip per radiator under the graph: its valve-open periods and total open time (v9). */
+  _radiatorStrips(x, W) {
+    const rads = this._data?.radiators || [];
+    if (!rads.length) return "";
+    const h = this._hass;
+    const room = this._config.name || h.states[this._config.entity]?.attributes.friendly_name;
+    const pctOf = (ms) => Math.round((ms / (this._data.end - this._data.start)) * 100);
+    const rows = rads.map((r) => {
+      const name = radiatorName(h, r, room);
+      const running = r.runs.some((run) => run.running);
+      const time = !r.has ? "No history" : r.total ? `${this._dur(r.total)} open${running ? " · now" : ""}` : "Closed";
+      const rects = r.runs
+        .map((run) => `<rect x="${x(run.start)}" y="0" width="${Math.max(2, x(run.end) - x(run.start))}" height="10"></rect>`)
+        .join("");
+      const title = `${name}: valve open ${this._dur(r.total)} (${pctOf(r.total)}% of ${this._rangeText()})`;
+      return `<div class="rad${running ? " live" : ""}" title="${esc(title)}">
+          <div class="rad-cap"><span class="rad-name">${esc(name)}</span><span class="rad-time">${esc(time)}</span></div>
+          <svg class="rad-bar" viewBox="0 0 ${W} 10" preserveAspectRatio="none" aria-hidden="true">${rects}</svg>
+        </div>`;
+    });
+    return `<div class="rads">${rows.join("")}</div>`;
+  }
+
   _cell(label, value, sub, live, title) {
-    const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
     return `<div class="st${live ? " live" : ""}"${title ? ` title="${esc(title)}"` : ""}><div class="st-l">${esc(label)}</div><div class="st-v">${esc(value)}</div><div class="st-s">${esc(sub)}</div></div>`;
   }
 
@@ -2028,9 +2222,12 @@ class HeatingStatsCard extends HTMLElement {
       devText = r === 0 ? "Average spot on" : `Average ${this._n(Math.abs(r))}° ${r > 0 ? "above" : "below"}`;
     }
 
+    const multi = (d.radiators || []).length > 1;
     const cells = [
-      this._cell("Valve open", this._dur(d.total), heatingNow ? "Heating now" : `${pct}% of ${this._rangeText()}`, heatingNow,
-        "Time this radiator's valve was heating"),
+      this._cell(multi ? "Room heating" : "Valve open", this._dur(d.total), heatingNow ? "Heating now" : `${pct}% of ${this._rangeText()}`, heatingNow,
+        multi
+          ? "Time Better Thermostat had this room heating. The bars under the graph show each radiator's own valve."
+          : "Time this radiator's valve was heating"),
       this._cell("On target", onT, devText, false, "Share of time within ±0.5 °C of the target"),
       this._cell("Warm-up rate", d.warm != null ? `${this._signed(d.warm)}/h` : "–", d.warm != null ? "While heating" : "Not enough heating yet",
         false, "Average temperature rise per hour while the valve was open"),

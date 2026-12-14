@@ -1,0 +1,323 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     id="house" width="1550" height="855" viewBox="40 95 1550 855" xmlns:c2pa="http://c2pa.org/manifest">
+  <title>House floor plan</title>
+  <style>
+    /* THEME. Inline in Home Assistant (e.g. the floorplan card) the neutrals follow the active HA theme
+       through its own variables. Loaded as a plain image they follow the browser/OS light or dark setting.
+       Change any --fp-* value here to retheme the whole plan. */
+    #house {
+      --fp-floor: var(--secondary-background-color, #eceef1);
+      --fp-tile: var(--card-background-color, #ffffff);
+      --fp-text: var(--primary-text-color, #1f2328);
+      --fp-muted: var(--secondary-text-color, #6b7280);
+      --fp-wall: #7d838c;
+      --fp-light: #f0962a;
+      --fp-heat: #f4793b;
+      --fp-blue: #3f8fde;
+    }
+    @media (prefers-color-scheme: dark) {
+      #house {
+        --fp-floor: var(--secondary-background-color, #2a2a2a);
+        --fp-tile: var(--card-background-color, #1f1f1f);
+        --fp-text: var(--primary-text-color, #e6e6e6);
+        --fp-muted: var(--secondary-text-color, #9b9b9b);
+        --fp-wall: #5e5e5e;
+        --fp-light: #f5a742;
+        --fp-blue: #4a9ee8;
+      }
+    }
+    #house .room { fill: var(--fp-floor); stroke: none; }
+    #house .wall { fill: none; stroke: var(--fp-wall); stroke-linejoin: round; stroke-linecap: butt; }
+    #house .wall-exterior { stroke-width: 12; }
+    #house .wall-interior { stroke-width: 8; }
+    /* Doors: a slim panel sitting in the wall opening. Set "color" on a door group to show open/closed state. */
+    #house .door { color: var(--fp-text); }
+    #house .door-leaf { fill: none; stroke: currentColor; stroke-opacity: 0.8; stroke-width: 4; stroke-linecap: round; }
+    #house .stair-fill { fill: var(--fp-text); fill-opacity: 0.05; stroke: none; }
+    #house .stair-edge { fill: none; stroke: var(--fp-wall); stroke-width: 3; stroke-linecap: square; }
+    #house .stair-tread { fill: none; stroke: var(--fp-text); stroke-opacity: 0.16; stroke-width: 2; }
+    /* Lights: set "color" on a light (or a whole light group) to recolour chip, glyph and glow together */
+    #house .light-group, #house .light { color: var(--fp-light); }
+    #house .light-glow { fill: currentColor; fill-opacity: 0.11; }
+    #house .light-zone { fill: currentColor; fill-opacity: 0.05; stroke: currentColor; stroke-opacity: 0.45; stroke-width: 1.5; stroke-dasharray: 6 7; }
+    #house .zone-label { fill: var(--fp-muted); font-family: Roboto, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 19px; font-weight: 400; text-anchor: middle; pointer-events: none; }
+    /* Icon chips, as on the dashboard tiles: a tinted circle with a glyph in the same colour.
+       Set "color" on any light, switch or device group to restyle its chip, glyph and glow together. */
+    #house .chip-base { fill: var(--fp-floor); }
+    #house .chip { fill: currentColor; fill-opacity: 0.22; }
+    #house .glyph { fill: currentColor; }
+    #house .glyph.lit { fill-opacity: 0.45; }
+    #house .glyph-line { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    #house .glyph-line.thin { stroke-width: 1.2; }
+    #house .glyph-line.signal { stroke-width: 2.4; }
+    #house .glyph-line.dial { stroke-width: 3; }
+    #house .switch, #house .neutral { color: var(--fp-text); }
+    #house .device, #house .wireless { color: var(--fp-blue); }
+    #house .device.neutral { color: var(--fp-text); }
+    #house .thermostat { color: var(--fp-heat); }
+    /* Climate tiles */
+    #house .climate-card { fill: var(--fp-tile); stroke: var(--fp-wall); stroke-opacity: 0.45; stroke-width: 1; }
+    #house .climate-temp { color: var(--fp-heat); }
+    #house .climate-humidity { color: var(--fp-blue); }
+    #house .climate-chip { fill: currentColor; fill-opacity: 0.2; }
+    #house .climate-glyph { fill: currentColor; }
+    #house .climate-glyph-line { fill: none; stroke: currentColor; stroke-width: 3.5; stroke-linecap: round; }
+    #house .climate-value { fill: var(--fp-text); font-family: Roboto, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 25px; font-weight: 400; pointer-events: none; }
+    #house .climate-unit { fill: var(--fp-muted); font-size: 13px; }
+    #house .label { fill: var(--fp-text); font-family: Roboto, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 32px; font-weight: 400; text-anchor: middle; pointer-events: none; }
+  </style>
+  <defs>
+    <radialGradient id="door_camera_fade" gradientUnits="userSpaceOnUse" cx="141" cy="632" r="90">
+      <stop offset="0" stop-color="#4a9ee8" stop-opacity="0.45" /><stop offset="1" stop-color="#4a9ee8" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="library_camera_fade" gradientUnits="userSpaceOnUse" cx="746" cy="889" r="130">
+      <stop offset="0" stop-color="#4a9ee8" stop-opacity="0.45" /><stop offset="1" stop-color="#4a9ee8" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <g id="rooms" inkscape:label="rooms" inkscape:groupmode="layer">
+    <path id="living_room" inkscape:label="living_room" class="room" d="M 165,135 H 1165 V 545 H 765 V 495 H 165 Z"><title>Living room</title></path>
+    <path id="library" inkscape:label="library" class="room" d="M 165,495 H 765 V 910 H 165 Z"><title>Library</title></path>
+    <path id="kitchen" inkscape:label="kitchen" class="room" d="M 765,545 H 1165 V 270 H 1550 V 910 H 765 Z"><title>Kitchen</title></path>
+  </g>
+
+  <g id="stairs" inkscape:label="stairs" inkscape:groupmode="layer">
+    <title>Stairs</title>
+    <rect id="stairs_area" inkscape:label="stairs_area" class="stair-fill" x="310" y="500" width="450" height="100" />
+      <path id="stairs_tread_01" inkscape:label="stairs_tread_01" class="stair-tread" d="M 340,500 V 600" />
+      <path id="stairs_tread_02" inkscape:label="stairs_tread_02" class="stair-tread" d="M 370,500 V 600" />
+      <path id="stairs_tread_03" inkscape:label="stairs_tread_03" class="stair-tread" d="M 400,500 V 600" />
+      <path id="stairs_tread_04" inkscape:label="stairs_tread_04" class="stair-tread" d="M 430,500 V 600" />
+      <path id="stairs_tread_05" inkscape:label="stairs_tread_05" class="stair-tread" d="M 460,500 V 600" />
+      <path id="stairs_tread_06" inkscape:label="stairs_tread_06" class="stair-tread" d="M 490,500 V 600" />
+      <path id="stairs_tread_07" inkscape:label="stairs_tread_07" class="stair-tread" d="M 520,500 V 600" />
+      <path id="stairs_tread_08" inkscape:label="stairs_tread_08" class="stair-tread" d="M 550,500 V 600" />
+      <path id="stairs_tread_09" inkscape:label="stairs_tread_09" class="stair-tread" d="M 580,500 V 600" />
+      <path id="stairs_tread_10" inkscape:label="stairs_tread_10" class="stair-tread" d="M 610,500 V 600" />
+      <path id="stairs_tread_11" inkscape:label="stairs_tread_11" class="stair-tread" d="M 640,500 V 600" />
+      <path id="stairs_tread_12" inkscape:label="stairs_tread_12" class="stair-tread" d="M 670,500 V 600" />
+      <path id="stairs_tread_13" inkscape:label="stairs_tread_13" class="stair-tread" d="M 700,500 V 600" />
+      <path id="stairs_tread_14" inkscape:label="stairs_tread_14" class="stair-tread" d="M 730,500 V 600" />
+    <path id="stairs_outline" inkscape:label="stairs_outline" class="stair-edge" d="M 310,500 V 600 H 760" />
+  </g>
+
+  <g id="walls" inkscape:label="walls" inkscape:groupmode="layer">
+    <path id="walls_interior" inkscape:label="walls_interior" class="wall wall-interior"
+          d="M 165,495 H 175 M 285,495 H 765 V 725 M 765,815 V 910 M 765,545 H 1165 V 465 M 1165,325 V 270" />
+    <path id="kitchen_walls" inkscape:label="kitchen_walls" class="wall wall-interior"
+          d="M 1165,545 V 655 M 1165,850 V 910" />
+    <path id="walls_exterior" inkscape:label="walls_exterior" class="wall wall-exterior"
+          d="M 165,610 V 910 H 1550 V 790 M 1550,680 V 540 M 1550,350 V 270 H 1165 V 135 H 165 V 500" />
+  </g>
+
+  <g id="doors" inkscape:label="doors" inkscape:groupmode="layer">
+    <g id="front_door" inkscape:label="front_door" class="door">
+      <title>Front door</title>
+      <path id="front_door_leaf" inkscape:label="front_door_leaf" class="door-leaf" d="M 165,505 L 165,605" />
+    </g>
+    <g id="living_room_door" inkscape:label="living_room_door" class="door">
+      <title>Living room door</title>
+      <path id="living_room_door_leaf" inkscape:label="living_room_door_leaf" class="door-leaf" d="M 180,495 L 280,495" />
+    </g>
+    <g id="kitchen_door" inkscape:label="kitchen_door" class="door">
+      <title>Kitchen door</title>
+      <path id="kitchen_door_leaf" inkscape:label="kitchen_door_leaf" class="door-leaf" d="M 765,730 L 765,810" />
+    </g>
+    <g id="kitchen_backdoor" inkscape:label="kitchen_backdoor" class="door">
+      <title>Kitchen back door</title>
+      <path id="kitchen_backdoor_leaf" inkscape:label="kitchen_backdoor_leaf" class="door-leaf" d="M 1550,685 L 1550,785" />
+    </g>
+    <g id="kitchen_baydoors" inkscape:label="kitchen_baydoors" class="door">
+      <title>Kitchen bay doors</title>
+      <path id="kitchen_baydoors_top_leaf" inkscape:label="kitchen_baydoors_top_leaf" class="door-leaf" d="M 1550,355 L 1550,440" />
+      <path id="kitchen_baydoors_bottom_leaf" inkscape:label="kitchen_baydoors_bottom_leaf" class="door-leaf" d="M 1550,535 L 1550,450" />
+    </g>
+    <g id="living_room_bay_doors" inkscape:label="living_room_bay_doors" class="door">
+      <title>Living room bay doors</title>
+      <path id="living_room_bay_doors_top_leaf" inkscape:label="living_room_bay_doors_top_leaf" class="door-leaf" d="M 1165,330 L 1165,390" />
+      <path id="living_room_bay_doors_bottom_leaf" inkscape:label="living_room_bay_doors_bottom_leaf" class="door-leaf" d="M 1165,460 L 1165,400" />
+    </g>
+  </g>
+
+  <g id="lights" inkscape:label="lights" inkscape:groupmode="layer">
+    <g id="living_room_lights_left" inkscape:label="living_room_lights_left" class="light-group">
+      <title>Living room lights left</title>
+      <rect id="living_room_lights_left_zone" inkscape:label="living_room_lights_left_zone" class="light-zone" x="213" y="188" width="389" height="234" rx="34" />
+      <text id="living_room_lights_left_label" inkscape:label="living_room_lights_left_label" class="zone-label" x="407" y="312">Left lights</text>
+      <g id="living_room_light_1" inkscape:label="living_room_light_1" class="light">
+        <title>Living room light 1</title>
+        <circle id="living_room_light_1_glow" inkscape:label="living_room_light_1_glow" class="light-glow" cx="255" cy="230" r="27" />
+        <circle class="chip-base" cx="255" cy="230" r="15" /><circle id="living_room_light_1_chip" inkscape:label="living_room_light_1_chip" class="chip" cx="255" cy="230" r="15" />
+        <path id="living_room_light_1_bulb" inkscape:label="living_room_light_1_bulb" class="glyph" d="M 249.5,227.5 a 5.5,5.5 0 1 1 11,0 a 5.5,5.5 0 1 1 -11,0 Z M 252,234 h 6 v 2 h -6 Z M 253,237 h 4 v 1.6 h -4 Z" />
+      </g>
+      <g id="living_room_light_2" inkscape:label="living_room_light_2" class="light">
+        <title>Living room light 2</title>
+        <circle id="living_room_light_2_glow" inkscape:label="living_room_light_2_glow" class="light-glow" cx="255" cy="380" r="27" />
+        <circle class="chip-base" cx="255" cy="380" r="15" /><circle id="living_room_light_2_chip" inkscape:label="living_room_light_2_chip" class="chip" cx="255" cy="380" r="15" />
+        <path id="living_room_light_2_bulb" inkscape:label="living_room_light_2_bulb" class="glyph" d="M 249.5,377.5 a 5.5,5.5 0 1 1 11,0 a 5.5,5.5 0 1 1 -11,0 Z M 252,384 h 6 v 2 h -6 Z M 253,387 h 4 v 1.6 h -4 Z" />
+      </g>
+      <g id="living_room_light_3" inkscape:label="living_room_light_3" class="light">
+        <title>Living room light 3</title>
+        <circle id="living_room_light_3_glow" inkscape:label="living_room_light_3_glow" class="light-glow" cx="560" cy="230" r="27" />
+        <circle class="chip-base" cx="560" cy="230" r="15" /><circle id="living_room_light_3_chip" inkscape:label="living_room_light_3_chip" class="chip" cx="560" cy="230" r="15" />
+        <path id="living_room_light_3_bulb" inkscape:label="living_room_light_3_bulb" class="glyph" d="M 554.5,227.5 a 5.5,5.5 0 1 1 11,0 a 5.5,5.5 0 1 1 -11,0 Z M 557,234 h 6 v 2 h -6 Z M 558,237 h 4 v 1.6 h -4 Z" />
+      </g>
+      <g id="living_room_light_4" inkscape:label="living_room_light_4" class="light">
+        <title>Living room light 4</title>
+        <circle id="living_room_light_4_glow" inkscape:label="living_room_light_4_glow" class="light-glow" cx="560" cy="380" r="27" />
+        <circle class="chip-base" cx="560" cy="380" r="15" /><circle id="living_room_light_4_chip" inkscape:label="living_room_light_4_chip" class="chip" cx="560" cy="380" r="15" />
+        <path id="living_room_light_4_bulb" inkscape:label="living_room_light_4_bulb" class="glyph" d="M 554.5,377.5 a 5.5,5.5 0 1 1 11,0 a 5.5,5.5 0 1 1 -11,0 Z M 557,384 h 6 v 2 h -6 Z M 558,387 h 4 v 1.6 h -4 Z" />
+      </g>
+    </g>
+    <g id="living_room_lights_right" inkscape:label="living_room_lights_right" class="light-group">
+      <title>Living room lights right</title>
+      <rect id="living_room_lights_right_zone" inkscape:label="living_room_lights_right_zone" class="light-zone" x="788" y="188" width="314" height="234" rx="34" />
+      <text id="living_room_lights_right_label" inkscape:label="living_room_lights_right_label" class="zone-label" x="945" y="312">Right lights</text>
+      <g id="living_room_light_5" inkscape:label="living_room_light_5" class="light">
+        <title>Living room light 5</title>
+        <circle id="living_room_light_5_glow" inkscape:label="living_room_light_5_glow" class="light-glow" cx="830" cy="230" r="27" />
+        <circle class="chip-base" cx="830" cy="230" r="15" /><circle id="living_room_light_5_chip" inkscape:label="living_room_light_5_chip" class="chip" cx="830" cy="230" r="15" />
+        <path id="living_room_light_5_bulb" inkscape:label="living_room_light_5_bulb" class="glyph" d="M 824.5,227.5 a 5.5,5.5 0 1 1 11,0 a 5.5,5.5 0 1 1 -11,0 Z M 827,234 h 6 v 2 h -6 Z M 828,237 h 4 v 1.6 h -4 Z" />
+      </g>
+      <g id="living_room_light_6" inkscape:label="living_room_light_6" class="light">
+        <title>Living room light 6</title>
+        <circle id="living_room_light_6_glow" inkscape:label="living_room_light_6_glow" class="light-glow" cx="1060" cy="230" r="27" />
+        <circle class="chip-base" cx="1060" cy="230" r="15" /><circle id="living_room_light_6_chip" inkscape:label="living_room_light_6_chip" class="chip" cx="1060" cy="230" r="15" />
+        <path id="living_room_light_6_bulb" inkscape:label="living_room_light_6_bulb" class="glyph" d="M 1054.5,227.5 a 5.5,5.5 0 1 1 11,0 a 5.5,5.5 0 1 1 -11,0 Z M 1057,234 h 6 v 2 h -6 Z M 1058,237 h 4 v 1.6 h -4 Z" />
+      </g>
+      <g id="living_room_light_7" inkscape:label="living_room_light_7" class="light">
+        <title>Living room light 7</title>
+        <circle id="living_room_light_7_glow" inkscape:label="living_room_light_7_glow" class="light-glow" cx="830" cy="380" r="27" />
+        <circle class="chip-base" cx="830" cy="380" r="15" /><circle id="living_room_light_7_chip" inkscape:label="living_room_light_7_chip" class="chip" cx="830" cy="380" r="15" />
+        <path id="living_room_light_7_bulb" inkscape:label="living_room_light_7_bulb" class="glyph" d="M 824.5,377.5 a 5.5,5.5 0 1 1 11,0 a 5.5,5.5 0 1 1 -11,0 Z M 827,384 h 6 v 2 h -6 Z M 828,387 h 4 v 1.6 h -4 Z" />
+      </g>
+      <g id="living_room_light_8" inkscape:label="living_room_light_8" class="light">
+        <title>Living room light 8</title>
+        <circle id="living_room_light_8_glow" inkscape:label="living_room_light_8_glow" class="light-glow" cx="1060" cy="380" r="27" />
+        <circle class="chip-base" cx="1060" cy="380" r="15" /><circle id="living_room_light_8_chip" inkscape:label="living_room_light_8_chip" class="chip" cx="1060" cy="380" r="15" />
+        <path id="living_room_light_8_bulb" inkscape:label="living_room_light_8_bulb" class="glyph" d="M 1054.5,377.5 a 5.5,5.5 0 1 1 11,0 a 5.5,5.5 0 1 1 -11,0 Z M 1057,384 h 6 v 2 h -6 Z M 1058,387 h 4 v 1.6 h -4 Z" />
+      </g>
+    </g>
+    <g id="living_room_light_switch" inkscape:label="living_room_light_switch" class="switch">
+      <title>Living room light switch </title>
+      <circle class="chip-base" cx="310" cy="468" r="15" /><circle id="living_room_light_switch_plate" inkscape:label="living_room_light_switch_plate" class="chip" cx="310" cy="468" r="15" />
+      <rect id="living_room_light_switch_frame" inkscape:label="living_room_light_switch_frame" class="glyph-line" x="304.5" y="459.5" width="11" height="17" rx="3" />
+      <rect id="living_room_light_switch_rocker" inkscape:label="living_room_light_switch_rocker" class="glyph" x="307" y="462" width="6" height="6.5" rx="1.5" />
+    </g>
+    <g id="living_room_wireless_switch" inkscape:label="living_room_wireless_switch" class="switch wireless">
+      <title>Living room wireless switch</title>
+      <circle class="chip-base" cx="695" cy="305" r="15" /><circle id="living_room_wireless_switch_plate" inkscape:label="living_room_wireless_switch_plate" class="chip" cx="695" cy="305" r="15" />
+      <rect id="living_room_wireless_switch_frame" inkscape:label="living_room_wireless_switch_frame" class="glyph-line" x="689.5" y="296.5" width="11" height="17" rx="3" />
+      <rect id="living_room_wireless_switch_rocker" inkscape:label="living_room_wireless_switch_rocker" class="glyph" x="692" y="299" width="6" height="6.5" rx="1.5" />
+      <circle id="living_room_wireless_switch_led" inkscape:label="living_room_wireless_switch_led" class="glyph" cx="695" cy="309.5" r="1.5" />
+      <path id="living_room_wireless_switch_signal" inkscape:label="living_room_wireless_switch_signal" class="glyph-line signal" d="M 708,290 a 5,5 0 0 1 5,5 M 708,284 a 11,11 0 0 1 11,11" />
+    </g>
+  </g>
+
+  <g id="devices" inkscape:label="devices" inkscape:groupmode="layer">
+    <g id="wifi_access_point" inkscape:label="wifi_access_point" class="device">
+      <title>Wi-Fi access point</title>
+      <circle class="chip-base" cx="465" cy="690" r="17" /><circle id="wifi_access_point_body" inkscape:label="wifi_access_point_body" class="chip" cx="465" cy="690" r="17" />
+      <circle id="wifi_access_point_dot" inkscape:label="wifi_access_point_dot" class="glyph" cx="465" cy="697" r="2.3" />
+      <path id="wifi_access_point_signal" inkscape:label="wifi_access_point_signal" class="glyph-line signal" d="M 460.8,692.8 A 6,6 0 0 1 469.2,692.8 M 457.2,689.2 A 11,11 0 0 1 472.8,689.2 M 453.7,685.7 A 16,16 0 0 1 476.3,685.7" />
+    </g>
+    <g id="doorbell_chime" inkscape:label="doorbell_chime" class="device neutral">
+      <title>Doorbell chime</title>
+      <circle class="chip-base" cx="743" cy="617" r="13" /><circle id="doorbell_chime_body" inkscape:label="doorbell_chime_body" class="chip" cx="743" cy="617" r="13" />
+      <path id="doorbell_chime_bell" inkscape:label="doorbell_chime_bell" class="glyph" d="M 736,620 h 14 l -2.5,-3.5 v -4 a 4.5,4.5 0 0 0 -9,0 v 4 z" />
+      <circle id="doorbell_chime_clapper" inkscape:label="doorbell_chime_clapper" class="glyph" cx="743" cy="623.3" r="1.7" />
+    </g>
+    <g id="door_camera" inkscape:label="door_camera" class="device">
+      <title>Door camera</title>
+      <path id="door_camera_view" inkscape:label="door_camera_view" class="camera-view" fill="url(#door_camera_fade)" d="M 141,632 L 125.4,543.4 A 90,90 0 0 0 63.1,677.0 Z" />
+      <circle class="chip-base" cx="141" cy="632" r="15" /><circle id="door_camera_body" inkscape:label="door_camera_body" class="chip" cx="141" cy="632" r="15" />
+      <rect id="door_camera_frame" inkscape:label="door_camera_frame" class="glyph-line" x="136.5" y="623" width="9" height="18" rx="4.5" />
+      <circle id="door_camera_lens" inkscape:label="door_camera_lens" class="glyph" cx="141" cy="628" r="2.2" />
+      <circle id="door_camera_button" inkscape:label="door_camera_button" class="glyph-line thin" cx="141" cy="636" r="1.8" />
+    </g>
+    <g id="thermostat" inkscape:label="thermostat" class="device thermostat">
+      <title>Thermostat</title>
+      <circle class="chip-base" cx="744" cy="838" r="13" /><circle id="thermostat_body" inkscape:label="thermostat_body" class="chip" cx="744" cy="838" r="13" />
+      <path id="thermostat_dial" inkscape:label="thermostat_dial" class="glyph-line dial" d="M 738.7,843.3 A 7.5,7.5 0 1 1 749.3,843.3" />
+      <circle id="thermostat_dot" inkscape:label="thermostat_dot" class="glyph" cx="744" cy="838" r="2" />
+    </g>
+    <g id="library_camera" inkscape:label="library_camera" class="device">
+      <title>Library camera</title>
+      <path id="library_camera_view" inkscape:label="library_camera_view" class="camera-view" fill="url(#library_camera_fade)" d="M 746,889 L 681.0,776.4 A 130,130 0 0 0 616.0,889.0 Z" />
+      <circle class="chip-base" cx="746" cy="889" r="13" /><circle id="library_camera_body" inkscape:label="library_camera_body" class="chip" cx="746" cy="889" r="13" />
+      <circle id="library_camera_ring" inkscape:label="library_camera_ring" class="glyph-line" cx="746" cy="889" r="6" />
+      <circle id="library_camera_lens" inkscape:label="library_camera_lens" class="glyph" cx="746" cy="889" r="2.4" />
+    </g>
+    <g id="front_door_light" inkscape:label="front_door_light" class="light">
+      <title>Front door light</title>
+      <circle id="front_door_light_glow" inkscape:label="front_door_light_glow" class="light-glow" cx="137" cy="694" r="29" />
+      <circle class="chip-base" cx="137" cy="694" r="17" /><circle id="front_door_light_chip" inkscape:label="front_door_light_chip" class="chip" cx="137" cy="694" r="17" />
+      <path id="front_door_light_arm" inkscape:label="front_door_light_arm" class="glyph-line" d="M 147,684 V 690 M 147,687 H 140 a 3.5,3.5 0 0 0 -3.5,3.5 V 692" />
+      <path id="front_door_light_cap" inkscape:label="front_door_light_cap" class="glyph" d="M 131,695 v -2 l 2,-2 h 7 l 2,2 v 2 Z" />
+      <path id="front_door_light_bulb" inkscape:label="front_door_light_bulb" class="glyph lit" d="M 132.5,696.5 V 701 a 4,4 0 0 0 8,0 V 696.5 Z" />
+    </g>
+    <g id="alleyway_light" inkscape:label="alleyway_light" class="light">
+      <title>Alleyway light</title>
+      <circle id="alleyway_light_glow" inkscape:label="alleyway_light_glow" class="light-glow" cx="1357" cy="238" r="29" />
+      <circle class="chip-base" cx="1357" cy="238" r="17" /><circle id="alleyway_light_chip" inkscape:label="alleyway_light_chip" class="chip" cx="1357" cy="238" r="17" />
+      <circle id="alleyway_light_bulb" inkscape:label="alleyway_light_bulb" class="glyph lit" cx="1357" cy="238" r="9" />
+      <path id="alleyway_light_cage" inkscape:label="alleyway_light_cage" class="glyph-line" d="M 1348,238 a 9,9 0 1 0 18,0 a 9,9 0 1 0 -18,0 M 1357,229 V 247 M 1348.7,234.5 H 1365.3 M 1348.7,241.5 H 1365.3" />
+    </g>
+  </g>
+
+  <g id="climate" inkscape:label="climate" inkscape:groupmode="layer">
+    <g id="living_room_climate" inkscape:label="living_room_climate" class="climate">
+      <title>Living room temperature and humidity</title>
+      <rect id="living_room_climate_card" inkscape:label="living_room_climate_card" class="climate-card" x="859" y="476" width="212" height="52" rx="14" />
+      <g id="living_room_temperature_icon" inkscape:label="living_room_temperature_icon" class="climate-temp">
+        <circle class="climate-chip" cx="883" cy="502" r="14" />
+        <path class="climate-glyph-line" d="M 883,495 V 504" />
+        <circle class="climate-glyph" cx="883" cy="506.5" r="4" />
+      </g>
+      <text class="climate-value" x="906" y="511"><tspan id="living_room_temperature" inkscape:label="living_room_temperature">19.9</tspan><tspan class="climate-unit" dx="2" dy="-8">°C</tspan></text>
+      <g id="living_room_humidity_icon" inkscape:label="living_room_humidity_icon" class="climate-humidity">
+        <circle class="climate-chip" cx="997" cy="502" r="14" />
+        <path class="climate-glyph" d="M 997,494 C 1003.5,501 1002.5,509 997,509 C 991.5,509 990.5,501 997,494 Z" />
+      </g>
+      <text class="climate-value" x="1020" y="511"><tspan id="living_room_humidity" inkscape:label="living_room_humidity">55</tspan><tspan class="climate-unit" dx="2" dy="-8">%</tspan></text>
+    </g>
+    <g id="library_climate" inkscape:label="library_climate" class="climate">
+      <title>Library temperature and humidity</title>
+      <rect id="library_climate_card" inkscape:label="library_climate_card" class="climate-card" x="359" y="788" width="212" height="52" rx="14" />
+      <g id="library_temperature_icon" inkscape:label="library_temperature_icon" class="climate-temp">
+        <circle class="climate-chip" cx="383" cy="814" r="14" />
+        <path class="climate-glyph-line" d="M 383,807 V 816" />
+        <circle class="climate-glyph" cx="383" cy="818.5" r="4" />
+      </g>
+      <text class="climate-value" x="406" y="823"><tspan id="library_temperature" inkscape:label="library_temperature">19.9</tspan><tspan class="climate-unit" dx="2" dy="-8">°C</tspan></text>
+      <g id="library_humidity_icon" inkscape:label="library_humidity_icon" class="climate-humidity">
+        <circle class="climate-chip" cx="497" cy="814" r="14" />
+        <path class="climate-glyph" d="M 497,806 C 503.5,813 502.5,821 497,821 C 491.5,821 490.5,813 497,806 Z" />
+      </g>
+      <text class="climate-value" x="520" y="823"><tspan id="library_humidity" inkscape:label="library_humidity">55</tspan><tspan class="climate-unit" dx="2" dy="-8">%</tspan></text>
+    </g>
+    <g id="kitchen_climate" inkscape:label="kitchen_climate" class="climate">
+      <title>Kitchen temperature and humidity</title>
+      <rect id="kitchen_climate_card" inkscape:label="kitchen_climate_card" class="climate-card" x="1251" y="602" width="212" height="52" rx="14" />
+      <g id="kitchen_temperature_icon" inkscape:label="kitchen_temperature_icon" class="climate-temp">
+        <circle class="climate-chip" cx="1275" cy="628" r="14" />
+        <path class="climate-glyph-line" d="M 1275,621 V 630" />
+        <circle class="climate-glyph" cx="1275" cy="632.5" r="4" />
+      </g>
+      <text class="climate-value" x="1298" y="637"><tspan id="kitchen_temperature" inkscape:label="kitchen_temperature">19.9</tspan><tspan class="climate-unit" dx="2" dy="-8">°C</tspan></text>
+      <g id="kitchen_humidity_icon" inkscape:label="kitchen_humidity_icon" class="climate-humidity">
+        <circle class="climate-chip" cx="1389" cy="628" r="14" />
+        <path class="climate-glyph" d="M 1389,620 C 1395.5,627 1394.5,635 1389,635 C 1383.5,635 1382.5,627 1389,620 Z" />
+      </g>
+      <text class="climate-value" x="1412" y="637"><tspan id="kitchen_humidity" inkscape:label="kitchen_humidity">55</tspan><tspan class="climate-unit" dx="2" dy="-8">%</tspan></text>
+    </g>
+  </g>
+
+  <g id="labels" inkscape:label="labels" inkscape:groupmode="layer">
+    <text id="living_room_label" inkscape:label="living_room_label" class="label" x="965" y="462">Living room</text>
+    <text id="library_label" inkscape:label="library_label" class="label" x="465" y="774">Library</text>
+    <text id="kitchen_label" inkscape:label="kitchen_label" class="label" x="1357" y="588">Kitchen</text>
+  </g>
+<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTo1ODg4Y2ZmMC0yNWViLTQ4ZjgtYjJmNC1lOTRiNmJiY2RiNWMAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaEwUtOtPtK2caQZyK4aLKPMAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDo0ZWZiZDY0YS0zNzJmLTRkNWQtODc3OS1hNDZmZDYyYzJiODRscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNow5+FAzNcKzEWhviE2xHa3AAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFgggFkyUXSVGIHocNv7/20oLpd1ylgSfbcnzV/BWSVsyZakZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaKE/SGTFEGZusw0t3ULfpNYAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYINXIONw99lPlnCVTCstf4QxY0h/q+PMh3XYitoNzEQ76ZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GWsdZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOjU4ODhjZmYwLTI1ZWItNDhmOC1iMmY0LWU5NGI2YmJjZGI1Yy9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOjBmN2VmOTJiLTM1ODEtNDNkNS1iOWRkLTczYzY2NjBmNDVlYnJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCCAWTJRdJUYgehw2/v/bSgul3XKWBJ9tyfNX8FZJWzJlqJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFggHwiH206FqiQn9JZ0HftwzVHzIIWujmJ5i8keazmgxRSiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFggHZqs+hbDawDB4SWxfkDXJC/JwnayXI1JlaDMPByB6rB0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQKwLZevRhn1GBhqe+grmKUJFbVuuJcE+V8hbM75eY+291019oyc9ntFkw6wNvFNxxTlhTNhqaoF2J0ZLCKKwnXs=</c2pa:manifest></metadata></svg>

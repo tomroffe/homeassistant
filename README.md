@@ -29,6 +29,7 @@ The folders mirror where each file goes in Home Assistant.
 
 ```text
 cards/        custom card JavaScript      → /config/www/
+floorplan/    floorplan SVG and CSS       → /config/www/floorplan/
 dashboards/   dashboard and card YAML     → pasted into the dashboard editors
 packages/     YAML packages               → /config/packages/
 MEMORY.md     background, decisions and gotchas
@@ -58,6 +59,8 @@ MEMORY.md     background, decisions and gotchas
 | Driveway floodlight | `packages/driveway_floodlight.yaml` | Driveway floodlight on with motion after dark, off a few minutes after motion clears (Zigbee2MQTT) |
 | Christmas lights | `packages/christmas_lights.yaml` | `switch.christmas_lights`: one switch for the Annex, Kitchen and Library smart plugs with Christmas lights in |
 | Standing lamp | `packages/standing_lamp.yaml` | `light.standing_lamp`: the Kitchen standing lamp's three Hue bulbs as one light |
+| Living Room downlights | `packages/living_room_downlights.yaml` | `light.living_room_front_downlights` (Front + TV), `light.living_room_rear_downlights` (Rear), and `light.living_room_downlights` for both |
+| Living Room switch | `packages/living_room_switch.yaml` | IKEA Remote Control N2: On/Off ×1 Front, ×2 Rear, ×3 both; Left/Right cycle Relax, Read, Bright, Night; hold On/Off to dim, Left/Right for warmer/cooler |
 | Annex garden light switch | `packages/annex_garden_light_switch.yaml` | The Annex garden wall switch (Sonoff ZBMINIR2 in detach relay mode) toggles the Hue bulb `light.annex_garden_light` |
 
 ## Requirements
@@ -466,6 +469,7 @@ history_days: 10
 | `dashboards/main-dashboard.yaml` | The main dashboard (House, Appliances, Weather, Annex, Property). Open it → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. The House view's Weather section has the forecast (with the On site row) and the outdoor sensors card. |
 | `dashboards/lighting-dashboard.yaml` | Create a dashboard (e.g. URL `dashboard-lighting`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. Three panel tabs, each the lighting card filtered: **House** (Ground and First floor, plus lights with no area), **Annex** (the Annex floor, plus the Christmas star plug) and **Outside** (Front door, Front garden, Alleyway, Driveway, Garden). |
 | `dashboards/fuel-dashboard.yaml` | Create a dashboard (title Fuel, icon `mdi:gas-station`, URL `dashboard-fuel`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. One panel view with the fuel prices card. |
+| `dashboards/floorplan-dashboard.yaml` | Copy `floorplan/house.svg` and `floorplan/house.css` to `/config/www/floorplan/`, then create a dashboard (title Floorplan, icon `mdi:floor-plan`, URL `dashboard-floorplan`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. Needs **ha-floorplan** (HACS). One panel view with the ground floor plan: tap a downlight, the Front/Rear zone or the wall switch to toggle (hold for more-info); live temperature and humidity; camera cones pulse on motion; the doorbell chime pulses on a ring; the Hive chip is orange while the boiler fires; a room's floor warms while it calls for heat. The rules only set `data-*` attributes; how each state looks is in `house.css`. |
 | `dashboards/dehumidifier-card.yaml` | One **Manual** card. The heating dashboard also includes it, under Boiler and in its Dehumidifier view. |
 | `dashboards/heating-dashboard.yaml` | Create a dashboard (URL must contain a hyphen, e.g. `dashboard-heating`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. |
 | `dashboards/outdoor-cards.yaml` | Four cards separated by `---` (weather, outdoor sensors, air quality, travel). Paste each one as a **Manual** card. |

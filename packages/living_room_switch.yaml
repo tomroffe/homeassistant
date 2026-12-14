@@ -1,0 +1,264 @@
+# Living Room switch  (v2)
+# Save as /config/packages/living_room_switch.yaml
+# Requires packages/living_room_downlights.yaml (the three light groups).
+# Requires in configuration.yaml (already there for hive_call_for_heat):
+#   homeassistant:
+#     packages: !include_dir_named packages
+#
+# The IKEA Remote Control N2 (STYRBAR, ZHA, device "Switch" in Living Room)
+# controls the Living Room downlights:
+#   On  button: 1 press = Front on,  2 presses = Rear on,  3 = both on
+#   Off button: 1 press = Front off, 2 presses = Rear off, 3 = both off
+#   Right / Left: next / previous scene (Relax → Read → Bright → Night, and
+#     round again), set on whichever downlights are on. If none are on, it
+#     turns all of them on in that scene.
+#   Hold On / Off: brighter / dimmer while held (dimmer stops at 1%, never off)
+#   Hold Right / Left: cooler / warmer white while held
+#   Holds act on whichever downlights are on, like the scenes. Hold On with
+#   everything off brings all of them up from off; the others do nothing then.
+#
+# ZHA reports each button as an event entity (event.living_room_switch_*):
+# the state is the time of the last press and `event_type` says what kind.
+# A short press is `press_end`. The remote has no double/triple-click, so the
+# On/Off automations count presses: each press adds 1 to a press counter
+# (input_number) and restarts the automation, and once no press has come for
+# CLICK_GAP (550 ms) it acts on the count, so a single press acts after that
+# gap, not instantly. Measured multi-clicks here had up to ~530 ms between
+# presses, so going much shorter turns double presses into two singles.
+#
+# Holds send long_press_start, then long_press_end on release. The hold
+# automation (mode: restart) steps the lights in a loop on the start event;
+# the end event restarts it, which stops the loop, and then does nothing.
+#
+# The scenes match the lighting card's Relax / Read / Bright / Night presets
+# (cards/lighting-card.js DEFAULT_PRESETS). The bulbs are TRADFRI GU10 CWS
+# (about 2200–4000 K); HA clamps kelvin to what the bulb supports.
+#
+# Load without a restart: Developer tools → YAML → reload Input numbers,
+# Input selects and Automations.
+
+# Press counters for the On/Off buttons. input_number rather than counter
+# because YAML counters can't be reloaded without a restart.
+input_number:
+  living_room_switch_on_presses:
+    name: Living Room switch On presses
+    icon: mdi:gesture-tap
+    min: 0
+    max: 10
+    step: 1
+    mode: box
+  living_room_switch_off_presses:
+    name: Living Room switch Off presses
+    icon: mdi:gesture-tap
+    min: 0
+    max: 10
+    step: 1
+    mode: box
+
+input_select:
+  living_room_light_scene:
+    name: Living Room light scene
+    icon: mdi:palette-outline
+    options:
+      - Relax
+      - Read
+      - Bright
+      - Night
+
+automation:
+  - id: living_room_switch_on_button
+    alias: Living Room switch – On button (1 Front, 2 Rear, 3 both)
+    description: packages/living_room_switch.yaml
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: event.living_room_switch_on_button
+        not_from: [unavailable, unknown]
+        not_to: [unavailable, unknown]
+    conditions:
+      - "{{ trigger.to_state.attributes.event_type == 'press_end' }}"
+    actions:
+      # set_value, not increment: increment errors at max and would stick there
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.living_room_switch_on_presses
+        data:
+          value: "{{ [states('input_number.living_room_switch_on_presses') | float(0) | int + 1, 10] | min }}"
+      # CLICK_GAP: wait for another press. A new press restarts the automation.
+      - delay:
+          milliseconds: 550
+      - variables:
+          presses: "{{ states('input_number.living_room_switch_on_presses') | float(1) | int }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.living_room_switch_on_presses
+        data:
+          value: 0
+      - action: light.turn_on
+        target:
+          entity_id: >-
+            {{ {1: 'light.living_room_front_downlights',
+                2: 'light.living_room_rear_downlights'}.get(presses,
+                'light.living_room_downlights') }}
+
+  - id: living_room_switch_off_button
+    alias: Living Room switch – Off button (1 Front, 2 Rear, 3 both)
+    description: packages/living_room_switch.yaml
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: event.living_room_switch_off_button
+        not_from: [unavailable, unknown]
+        not_to: [unavailable, unknown]
+    conditions:
+      - "{{ trigger.to_state.attributes.event_type == 'press_end' }}"
+    actions:
+      # set_value, not increment: increment errors at max and would stick there
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.living_room_switch_off_presses
+        data:
+          value: "{{ [states('input_number.living_room_switch_off_presses') | float(0) | int + 1, 10] | min }}"
+      # CLICK_GAP: wait for another press. A new press restarts the automation.
+      - delay:
+          milliseconds: 550
+      - variables:
+          presses: "{{ states('input_number.living_room_switch_off_presses') | float(1) | int }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.living_room_switch_off_presses
+        data:
+          value: 0
+      - action: light.turn_off
+        target:
+          entity_id: >-
+            {{ {1: 'light.living_room_front_downlights',
+                2: 'light.living_room_rear_downlights'}.get(presses,
+                'light.living_room_downlights') }}
+
+  - id: living_room_switch_scene_buttons
+    alias: Living Room switch – Left / Right cycle scenes
+    description: packages/living_room_switch.yaml
+    mode: queued
+    max: 5
+    triggers:
+      - trigger: state
+        entity_id: event.living_room_switch_right_button
+        not_from: [unavailable, unknown]
+        not_to: [unavailable, unknown]
+        id: next
+      - trigger: state
+        entity_id: event.living_room_switch_left_button
+        not_from: [unavailable, unknown]
+        not_to: [unavailable, unknown]
+        id: previous
+    conditions:
+      - "{{ trigger.to_state.attributes.event_type == 'press_end' }}"
+    actions:
+      - action: "input_select.select_{{ trigger.id }}"
+        target:
+          entity_id: input_select.living_room_light_scene
+        data:
+          cycle: true
+      - variables:
+          scenes:
+            Relax: { brightness_pct: 40, kelvin: 2200 }
+            Read: { brightness_pct: 80, kelvin: 4000 }
+            Bright: { brightness_pct: 100, kelvin: 4500 }
+            Night: { brightness_pct: 5, kelvin: 2000 }
+          scene: "{{ scenes[states('input_select.living_room_light_scene')] }}"
+          front_on: "{{ is_state('light.living_room_front_downlights', 'on') }}"
+          rear_on: "{{ is_state('light.living_room_rear_downlights', 'on') }}"
+          # Only the half that's on; both halves if both or neither are on
+          target_light: >-
+            {%- if front_on == rear_on -%} light.living_room_downlights
+            {%- elif front_on -%} light.living_room_front_downlights
+            {%- else -%} light.living_room_rear_downlights
+            {%- endif -%}
+      # A bulb that doesn't answer shouldn't fail the run (the rest still change)
+      - action: light.turn_on
+        continue_on_error: true
+        target:
+          entity_id: "{{ target_light }}"
+        data:
+          brightness_pct: "{{ scene.brightness_pct }}"
+          color_temp_kelvin: "{{ scene.kelvin }}"
+
+  - id: living_room_switch_hold
+    alias: Living Room switch – hold to dim / change warmth
+    description: packages/living_room_switch.yaml
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: event.living_room_switch_on_button
+        not_from: [unavailable, unknown]
+        not_to: [unavailable, unknown]
+        id: brighter
+      - trigger: state
+        entity_id: event.living_room_switch_off_button
+        not_from: [unavailable, unknown]
+        not_to: [unavailable, unknown]
+        id: dimmer
+      - trigger: state
+        entity_id: event.living_room_switch_right_button
+        not_from: [unavailable, unknown]
+        not_to: [unavailable, unknown]
+        id: cooler
+      - trigger: state
+        entity_id: event.living_room_switch_left_button
+        not_from: [unavailable, unknown]
+        not_to: [unavailable, unknown]
+        id: warmer
+    conditions:
+      - "{{ trigger.to_state.attributes.event_type in ['long_press_start', 'long_press_end'] }}"
+    actions:
+      # long_press_end has already done its job by restarting (stopping) the loop
+      - condition: "{{ trigger.to_state.attributes.event_type == 'long_press_start' }}"
+      - variables:
+          front_on: "{{ is_state('light.living_room_front_downlights', 'on') }}"
+          rear_on: "{{ is_state('light.living_room_rear_downlights', 'on') }}"
+          target_light: >-
+            {%- if front_on == rear_on -%} light.living_room_downlights
+            {%- elif front_on -%} light.living_room_front_downlights
+            {%- else -%} light.living_room_rear_downlights
+            {%- endif -%}
+      # With everything off, only hold-On does something (fades them all up)
+      - condition: "{{ front_on or rear_on or trigger.id == 'brighter' }}"
+      - repeat:
+          sequence:
+            - if: "{{ trigger.id in ['brighter', 'dimmer'] }}"
+              then:
+                # 10% a step from the group's current (average) brightness
+                - action: light.turn_on
+                  continue_on_error: true
+                  target:
+                    entity_id: "{{ target_light }}"
+                  data:
+                    transition: 0.3
+                    brightness_pct: >-
+                      {% set pct = (state_attr(target_light, 'brightness') | int(0)) / 2.55 %}
+                      {{ ([[pct + (10 if trigger.id == 'brighter' else -10), 1] | max, 100] | min) | round(0) | int }}
+              else:
+                # 250 K a step, kept inside what the bulbs support
+                - action: light.turn_on
+                  continue_on_error: true
+                  target:
+                    entity_id: "{{ target_light }}"
+                  data:
+                    transition: 0.3
+                    color_temp_kelvin: >-
+                      {% set k = state_attr(target_light, 'color_temp_kelvin') | int(2700) %}
+                      {% set lo = state_attr(target_light, 'min_color_temp_kelvin') | int(2200) %}
+                      {% set hi = state_attr(target_light, 'max_color_temp_kelvin') | int(4000) %}
+                      {{ [[k + (250 if trigger.id == 'cooler' else -250), lo] | max, hi] | min }}
+            - delay:
+                milliseconds: 250
+          # Stop at the end of the range, or after 20 steps if the release is missed
+          until: >-
+            {% set b = state_attr(target_light, 'brightness') | int(0) %}
+            {% set k = state_attr(target_light, 'color_temp_kelvin') | int(0) %}
+            {{ repeat.index >= 20
+               or (trigger.id == 'brighter' and b >= 255)
+               or (trigger.id == 'dimmer' and b <= 3)
+               or (trigger.id == 'cooler' and k >= state_attr(target_light, 'max_color_temp_kelvin') | int(4000))
+               or (trigger.id == 'warmer' and k <= state_attr(target_light, 'min_color_temp_kelvin') | int(2200)) }}

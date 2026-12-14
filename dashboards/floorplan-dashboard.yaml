@@ -1,0 +1,236 @@
+# Floorplan dashboard  (v1)
+# Settings → Dashboards → Add dashboard → New dashboard from scratch, title
+# "Floorplan", icon mdi:floor-plan, URL "dashboard-floorplan". Open it →
+# pencil → three dots → Raw configuration editor → replace everything with this.
+#
+# Needs:
+#   - ha-floorplan (HACS, resource /local/community/ha-floorplan/floorplan.js)
+#   - floorplan/house.svg and floorplan/house.css copied to /config/www/floorplan/
+#   - packages/living_room_downlights.yaml (the Front / Rear groups)
+#
+# How it fits together: house.svg is the drawing (its element ids are what
+# `element:` points at), the rules below only write data-* attributes and the
+# --fp-level variable onto those elements, and house.css turns them into
+# colours and glows. To change how a state looks, edit house.css.
+#
+# Taps: lights, zones and the wall switch toggle; everything else opens
+# more-info. Hold anything for more-info (brightness and colour for lights).
+#
+# ha-floorplan gotchas (installed version):
+#   - style_set only adds properties, an empty style removes nothing, so
+#     state is set with dataset_set and styled in house.css instead.
+#   - class_set replaces the element's whole class list (light, chip, ...),
+#     which would drop the SVG's own styles. Don't use it here.
+#   - A rule's tap handler goes on the element and all of its children, so
+#     the zone rules point at the dashed rectangle, not the <g> that also
+#     holds the bulbs (else a bulb tap would toggle the bulb and the zone).
+#   - more-info always opens the rule's own entity (no entity_id override).
+#   - Templates run in a sandboxed ES2019 interpreter: no ?. or ??.
+#
+# Living Room bulb positions (SVG left = Front of the house, right = Rear,
+# named as if facing the bay doors). light_1–4 are the Front zone, 5–8 the Rear:
+#   light_1 (top left)      light.front_left_downlight
+#   light_2 (bottom left)   light.living_room_front_forward_right_downlight
+#   light_3 (top, 2nd)      light.tv_downlight
+#   light_4 (bottom, 2nd)   light.living_room_front_back_right_downlight
+#   light_5 (top, 3rd)      light.rear_front_left_downlight
+#   light_7 (bottom, 3rd)   light.rear_front_right_downlight
+#   light_6 (top right)     light.living_room_rear_back_left_downlight
+#   light_8 (bottom right)  light.living_room_rear_back_right_downlight
+# If a dot lights up in the wrong place, swap the entity ids between rules.
+#
+# Not wired up (no entity yet): the doors and the Wi-Fi access point. A door
+# contact sensor would be one more rule with dataset_set on e.g. front_door.
+
+title: Floorplan
+views:
+  - title: House
+    path: house
+    icon: mdi:floor-plan
+    type: panel
+    cards:
+      - type: custom:floorplan-card
+        config:
+          image:
+            location: /local/floorplan/house.svg
+            cache: false
+          stylesheet: /local/floorplan/house.css
+          defaults:
+            tap_action: more-info
+            hold_action: more-info
+          rules:
+            # ---------- Living Room downlights, one rule per bulb ----------
+            - entity: light.front_left_downlight
+              element: living_room_light_1
+              tap_action: toggle
+              state_action: &light_state
+                - service: floorplan.dataset_set
+                  service_data:
+                    key: state
+                    value: '${entity.state}'
+                - service: floorplan.style_set
+                  service_data:
+                    style: '--fp-level: ${(entity.attributes.brightness || 255) / 255}'
+            - entity: light.living_room_front_forward_right_downlight
+              element: living_room_light_2
+              tap_action: toggle
+              state_action: *light_state
+            - entity: light.tv_downlight
+              element: living_room_light_3
+              tap_action: toggle
+              state_action: *light_state
+            - entity: light.living_room_front_back_right_downlight
+              element: living_room_light_4
+              tap_action: toggle
+              state_action: *light_state
+            - entity: light.rear_front_left_downlight
+              element: living_room_light_5
+              tap_action: toggle
+              state_action: *light_state
+            - entity: light.living_room_rear_back_left_downlight
+              element: living_room_light_6
+              tap_action: toggle
+              state_action: *light_state
+            - entity: light.rear_front_right_downlight
+              element: living_room_light_7
+              tap_action: toggle
+              state_action: *light_state
+            - entity: light.living_room_rear_back_right_downlight
+              element: living_room_light_8
+              tap_action: toggle
+              state_action: *light_state
+
+            # ---------- Front / Rear zones: tap the dashed area for the group ----------
+            - entity: light.living_room_front_downlights
+              element: living_room_lights_left_zone
+              tap_action: toggle
+              state_action: &state
+                - service: floorplan.dataset_set
+                  service_data:
+                    key: state
+                    value: '${entity.state}'
+            - entity: light.living_room_rear_downlights
+              element: living_room_lights_right_zone
+              tap_action: toggle
+              state_action: *state
+
+            # Wall switch by the door: all the downlights
+            - entity: light.living_room_downlights
+              element: living_room_light_switch
+              tap_action: toggle
+              state_action: *state
+
+            # IKEA remote (packages/living_room_switch.yaml): red under 20% battery
+            - entity: sensor.living_room_switch_battery
+              element: living_room_wireless_switch
+              state_action:
+                - service: floorplan.dataset_set
+                  service_data:
+                    key: battery
+                    value: '${Number(entity.state) < 20 ? "low" : "ok"}'
+
+            # ---------- Outside lights ----------
+            - entity: light.front_door_front_door
+              element: front_door_light
+              tap_action: toggle
+              state_action: *light_state
+            - entity: light.alleyway
+              element: alleyway_light
+              tap_action: toggle
+              state_action: *light_state
+
+            # ---------- Rooms: tap the floor for the room's thermostat ----------
+            # The floor warms slightly while the room is calling for heat.
+            - entity: climate.living_room
+              element: living_room
+              state_action: &room_heating
+                - service: floorplan.dataset_set
+                  service_data:
+                    key: heating
+                    value: '${entity.attributes.hvac_action || entity.state}'
+            - entity: climate.library
+              element: library
+              state_action: *room_heating
+            - entity: climate.kitchen
+              element: kitchen
+              state_action: *room_heating
+
+            # Hive thermostat: orange while the boiler is firing
+            - entity: climate.turnuptheheat
+              element: thermostat
+              state_action:
+                - service: floorplan.dataset_set
+                  service_data:
+                    key: state
+                    value: '${entity.attributes.hvac_action || entity.state}'
+
+            # ---------- Temperature and humidity tiles ----------
+            # The rule sits on the icon (the numbers ignore taps) and writes the
+            # value into the <tspan> named in service_data.element.
+            # Temperature: one decimal; humidity: whole %; "–" when unavailable.
+            - entity: sensor.thermometer_temperature_3
+              element: living_room_temperature_icon
+              state_action:
+                - service: floorplan.text_set
+                  service_data:
+                    element: living_room_temperature
+                    text: &temperature_text '${Number(entity.state) > -100 ? Number(entity.state).toFixed(1) : "–"}'
+            - entity: sensor.thermometer_humidity_3
+              element: living_room_humidity_icon
+              state_action:
+                - service: floorplan.text_set
+                  service_data:
+                    element: living_room_humidity
+                    text: &humidity_text '${Number(entity.state) >= 0 ? Math.round(Number(entity.state)) : "–"}'
+            - entity: sensor.thermometer_temperature
+              element: library_temperature_icon
+              state_action:
+                - service: floorplan.text_set
+                  service_data:
+                    element: library_temperature
+                    text: *temperature_text
+            - entity: sensor.thermometer_humidity
+              element: library_humidity_icon
+              state_action:
+                - service: floorplan.text_set
+                  service_data:
+                    element: library_humidity
+                    text: *humidity_text
+            - entity: sensor.kitchen_thermometer_temperature
+              element: kitchen_temperature_icon
+              state_action:
+                - service: floorplan.text_set
+                  service_data:
+                    element: kitchen_temperature
+                    text: *temperature_text
+            - entity: sensor.kitchen_thermometer_humidity
+              element: kitchen_humidity_icon
+              state_action:
+                - service: floorplan.text_set
+                  service_data:
+                    element: kitchen_humidity
+                    text: *humidity_text
+
+            # ---------- Cameras: tap for the live view, the cone pulses on motion ----------
+            - entity: camera.front_door_high_resolution_channel
+              element: door_camera
+              state_action: *state
+            - entity: binary_sensor.front_door_motion
+              element: door_camera_view
+              tap_action: false
+              hold_action: false
+              state_action: *state
+            # UniFi calls this camera "Living Room" but it is in the Library
+            - entity: camera.living_room_high_resolution_channel
+              element: library_camera
+              state_action: *state
+            - entity: binary_sensor.living_room_motion
+              element: library_camera_view
+              tap_action: false
+              hold_action: false
+              state_action: *state
+
+            # Doorbell chime: pulses while the doorbell is ringing
+            - entity: binary_sensor.front_door_doorbell
+              element: doorbell_chime
+              state_action: *state

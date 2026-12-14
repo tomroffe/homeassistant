@@ -1,0 +1,40 @@
+# Living Room downlights  (v1)
+# Save as /config/packages/living_room_downlights.yaml
+# Requires in configuration.yaml (already there for hive_call_for_heat):
+#   homeassistant:
+#     packages: !include_dir_named packages
+#
+# The Living Room has eight IKEA TRADFRI GU10 downlights (ZHA, IDs confirmed
+# 7 Dec 2026), split into two groups by where they are in the room:
+#   light.living_room_front_downlights - the four Front bulbs plus the TV one
+#   light.living_room_rear_downlights  - the four Rear bulbs
+#   light.living_room_downlights       - both groups together
+# Each group is on while any bulb in it is on; brightness / colour temperature
+# go to every bulb in it.
+# Load without a restart: Developer tools → YAML → reload Group entities.
+
+light:
+  - platform: group
+    name: Living Room Front Downlights
+    unique_id: living_room_front_downlights
+    entities:
+      - light.front_left_downlight
+      - light.living_room_front_back_right_downlight
+      - light.living_room_front_forward_right_downlight
+      - light.tv_downlight
+
+  - platform: group
+    name: Living Room Rear Downlights
+    unique_id: living_room_rear_downlights
+    entities:
+      - light.rear_front_left_downlight
+      - light.rear_front_right_downlight
+      - light.living_room_rear_back_left_downlight
+      - light.living_room_rear_back_right_downlight
+
+  - platform: group
+    name: Living Room Downlights
+    unique_id: living_room_downlights
+    entities:
+      - light.living_room_front_downlights
+      - light.living_room_rear_downlights

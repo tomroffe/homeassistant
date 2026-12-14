@@ -29,6 +29,7 @@ The repo mirrors where each file goes in Home Assistant:
 
 ```text
 cards/        custom card JavaScript      -> /config/www/
+floorplan/    floorplan SVG and CSS       -> /config/www/floorplan/
 dashboards/   dashboard and card YAML     -> pasted into the dashboard editors
 packages/     YAML packages               -> /config/packages/
 MEMORY.md     this file
@@ -40,7 +41,7 @@ Keep README.md's tables (versions, resource URLs) in step with the table below.
 | File | Goes to | Resource URL (bump `?v=` on every change) | Version |
 |---|---|---|---|
 | `cards/appliance-dial-card.js` | `/config/www/` | `/local/appliance-dial-card.js?v=6` | v6 (Tom's original card; the visual template every other card copies) |
-| `cards/heating-dial-card.js` | `/config/www/` | `/local/heating-dial-card.js?v=8` | v8 (room locks, 28 Nov 2026; v7 boiler-off countdown; v6 deployed 27 Nov 2026; v4 kept on the Pi as `heating-dial-card.js.v4.bak`) |
+| `cards/heating-dial-card.js` | `/config/www/` | `/local/heating-dial-card.js?v=11` | v9 (multiple radiators per room, deployed 12 Dec 2026; the live resource had reached `?v=10`, so check it before bumping; v8 room locks, kept on the Pi as `heating-dial-card.js.v8.bak`; v7 boiler-off countdown; v6 deployed 27 Nov 2026; v4 kept as `.v4.bak`) |
 | `cards/waste-collection-card.js` | `/config/www/` | `/local/waste-collection-card.js?v=3` | v3 |
 | `cards/motion-activity-card.js` | `/config/www/` | `/local/motion-activity-card.js?v=2` | v2 |
 | `cards/climate-overview-card.js` | `/config/www/` | `/local/climate-overview-card.js?v=1` | v1 |
@@ -52,6 +53,8 @@ Keep README.md's tables (versions, resource URLs) in step with the table below.
 | `cards/dehumidifier-card.js` | `/config/www/` | `/local/dehumidifier-card.js?v=2` | v2 |
 | `cards/lighting-card.js` | `/config/www/` | `/local/lighting-card.js?v=2` | v2 |
 | `cards/fuel-prices-card.js` | `/config/www/` | `/local/fuel-prices-card.js?v=1` | v1 (deployed 6 Dec 2026 with the resource and the Fuel dashboard) |
+| `floorplan/house.svg`, `floorplan/house.css` | `/config/www/floorplan/` | n/a (loaded with `cache: false`) | v1 (deployed 12 Dec 2026) |
+| `dashboards/floorplan-dashboard.yaml` | Floorplan dashboard (`dashboard-floorplan`) → Raw configuration editor | n/a | v1 (created over the WebSocket API 12 Dec 2026) |
 | `dashboards/fuel-dashboard.yaml` | Fuel dashboard (`dashboard-fuel`) → Raw configuration editor | n/a | current (created over the WebSocket API 6 Dec 2026) |
 | `dashboards/main-dashboard.yaml` | Main dashboard → Raw configuration editor | n/a | current (copied from HA 9 Nov 2026) |
 | `dashboards/lighting-dashboard.yaml` | Lighting dashboard → Raw configuration editor | n/a | current |
@@ -113,7 +116,9 @@ Calibration type: Target Temperature Based. Mode: AI Time Based. Overheating pro
 
 All cards share the look of `appliance-dial-card`: `ha-card` with 12–16 px padding, inner panels `border-radius: 12px` on `color-mix(in srgb, var(--primary-text-color) 6%, transparent)`, 32–40 px round icon badges at 20% colour, theme CSS variables only, tabular numbers, `container-type: inline-size` with container queries for narrow layouts. History comes from the WebSocket `history/history_during_period` (refetch every 5 min), sampled to fixed points; graphs are SVG with `preserveAspectRatio="none"` and `vector-effect: non-scaling-stroke`, with a hover/drag cursor.
 
-### `heating-dial-card.js` (v8): three cards in one file
+### `heating-dial-card.js` (v9): three cards in one file
+
+v9: rooms with several radiators (Living Room: Large = `climate.radiator_thermostat_3`, Small = `climate.living_room_living_room_front_radiator_thermostat`, both in the one Living Room Better Thermostat). The TRVs come from the BT entity's `calibrator_health` keys (fallback: climate keys of the `batteries` JSON), or a `radiators:` list. The room dial lists each radiator with its own hvac_action and battery (from the `battery_id` BT gives); the room history panel adds a strip per radiator under the graph with that valve's open periods and time, and the first tile becomes "Room heating" (BT's room-level action). `show_radiators`: default only for 2+ radiators, `true` also for one, `false` never. Reason: BT's room action can read Idle while one TRV is open (e.g. its boost button was pressed).
 
 v6: `temperature_entity` (dial and stats room mode) shows a room sensor's temperature instead of the thermostat's, while target and heating periods still come from `entity`, so two rooms can share one thermostat. `heating-rooms-card` passes each room's `humidity_entity`, `temperature_entity` and `history_card` on to its history panel. Used by the Rooms tab's Annex section (Annex Office = thermostat temp + office humidity; Annex Bedroom = bedroom sensor temp/humidity, same thermostat).
 
@@ -241,6 +246,8 @@ For the **Fuel Prices** integration (HACS, domain `fuel_prices`, config entry `0
 
 **Fuel dashboard** (URL `dashboard-fuel`, from `fuel-dashboard.yaml`, created 6 Dec 2026): one panel view (`prices`) with `fuel-prices-card`, `radii: [3, 10]`, tank 50 L, 45 mpg (a guess; Tom to set the real car figures).
 
+**Floorplan dashboard** (URL `dashboard-floorplan`, from `floorplan-dashboard.yaml`, created 12 Dec 2026): one panel view of `custom:floorplan-card` (ha-floorplan 1.1.5, HACS) on `floorplan/house.svg` + `house.css`. SVG left zone = `light.living_room_front_downlights`, right zone = Rear. The per-bulb positions are a guess from the bulb names (the YAML header has the table); Tom to confirm by tapping each one. Doors and the Wi-Fi AP have no entities, so they're static.
+
 **House view** (`House`, sections, 4 columns): Appliances (two appliance dials) | Heating (`heating-dial-card`, `show_name: false`) | Household (waste card, climate overview, energy stats graph, wifi users history) | Weather, media, gateway.
 
 **House view, Weather section** (in `main-dashboard.yaml`): weather forecast card with `local` (House + Annex), then the outdoor sensors card (House, Annex, reference `sensor.bergholt_road_temperature`), then Travel. The Weather view is unchanged (forecast | air quality).
@@ -289,6 +296,8 @@ For the **Fuel Prices** integration (HACS, domain `fuel_prices`, config entry `0
 - New helpers need a full restart the first time, not just a YAML reload.
 - The Nexus-TH reported **Battery Low = Low** on the day it was added (9 Nov 2026). Either the batteries really are low, or the bridge maps rtl_433's `battery_ok` (1 = OK) straight to a `battery` binary sensor and inverts it. Check the raw `battery_ok` in the rtl-haos/rtl_433 output before buying batteries; if it is inverted, set `battery: false` on the card until the bridge is fixed.
 - Cheap 433 MHz sensors like the Nexus often pick a new random ID when the batteries are changed. If rtl-haos keys the device on that ID, a battery swap creates a new device with new entity IDs, and the cards show "Not found" until the YAML is updated.
+- **ha-floorplan** (1.1.5): `style_set` only adds properties (an empty style removes nothing, so an "on → off → on" light stays grey); `class_set` replaces the whole class list and drops the SVG's own classes; a rule's tap handler goes on the element *and every child* (two rules on nested elements both fire); `more-info` ignores `entity_id` and always opens the rule's entity; templates run in sval at ES2019 (no `?.` / `??`). Hence: `dataset_set` + CSS in `house.css`, zone rules on the dashed rect not the `<g>`.
+- The floorplan dashboard can be checked headless: Chrome `--headless=new` over CDP with `localStorage.hassTokens` set to the long-lived token, then read `data-*` attributes through the shadow roots and screenshot.
 
 ## 8. Testing approach
 

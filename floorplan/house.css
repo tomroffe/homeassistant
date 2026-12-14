@@ -1,0 +1,62 @@
+/* Floorplan state styles  (v1)
+   Save as /config/www/floorplan/house.css, next to house.svg.
+
+   The floorplan card loads this into its shadow root. The rules in
+   dashboards/floorplan-dashboard.yaml only set data-* attributes and the
+   --fp-level variable on the SVG elements; everything they look like is here.
+   The --fp-* colours come from the <style> block in house.svg.
+
+   Selectors start with #house and add an attribute, so they beat the SVG's
+   own `#house .light` style rules without !important. */
+
+/* ---------- Lights ----------
+   data-state = the light's state, --fp-level = brightness 0–1 */
+#house .light { transition: color 0.3s ease; }
+#house .light .light-glow { transition: fill-opacity 0.4s ease; }
+#house .light:not([data-state="on"]) { color: var(--fp-muted); }
+#house .light:not([data-state="on"]) .light-glow { fill-opacity: 0; }
+#house .light[data-state="on"] .light-glow { fill-opacity: calc(0.1 + 0.3 * var(--fp-level, 1)); }
+
+/* Front / Rear zones (the dashed rectangles) */
+#house .light-zone { transition: color 0.3s ease, fill-opacity 0.3s ease; }
+#house .light-zone[data-state="off"] { color: var(--fp-muted); fill-opacity: 0.02; stroke-opacity: 0.3; }
+#house .light-zone[data-state="on"] { fill-opacity: 0.07; }
+#house .light-zone.floorplan-click:hover { fill-opacity: 0.1; }
+
+/* Wall switch: lit while any downlight is on */
+#house .switch:not(.wireless)[data-state="on"] { color: var(--fp-light); }
+
+/* Wireless remote: red when its battery is low */
+#house .wireless[data-battery="low"] { color: var(--error-color, #db4437); }
+
+/* ---------- Heating ----------
+   Hive thermostat chip: orange while the boiler is firing, grey otherwise */
+#house .thermostat[data-state]:not([data-state="heating"]) { color: var(--fp-muted); }
+
+/* Rooms: a faint warm floor while that room's thermostat calls for heat */
+#house .room { transition: fill 0.6s ease; }
+#house .room[data-heating="heating"] { fill: color-mix(in srgb, var(--fp-heat) 7%, var(--fp-floor)); }
+
+/* ---------- Cameras and doorbell ---------- */
+#house .camera-view { opacity: 0.45; transition: opacity 0.4s ease; }
+#house .camera-view[data-state="on"] { opacity: 1; animation: fp-pulse 1.6s ease-in-out infinite; }
+
+#house #doorbell_chime[data-state="on"] { color: var(--fp-light); }
+#house #doorbell_chime[data-state="on"] .chip { animation: fp-pulse 0.8s ease-in-out infinite; }
+
+/* ---------- Everything ---------- */
+/* Tap feedback on chips */
+#house .floorplan-click:hover .chip { fill-opacity: 0.34; }
+
+/* Device dropped off the network */
+#house [data-state="unavailable"] { opacity: 0.35; }
+
+@keyframes fp-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #house .camera-view[data-state="on"],
+  #house #doorbell_chime[data-state="on"] .chip { animation: none; }
+}
