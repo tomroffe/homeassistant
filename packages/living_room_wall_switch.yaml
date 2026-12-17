@@ -1,4 +1,4 @@
-# Living Room wall switch  (v2)
+# Living Room wall switch  (v3)
 # Save as /config/packages/living_room_wall_switch.yaml
 # Requires packages/living_room_downlights.yaml (the light groups).
 # Requires in configuration.yaml (already there for hive_call_for_heat):
@@ -10,12 +10,11 @@
 # All channels enabled. Flipping a rocker doesn't touch the relay, so the
 # downlights stay powered; it just flips that channel's "Opening" binary
 # sensor (External trigger mode: Edge trigger, so every flip changes it):
-#   Rocker 1 (Channel 1) → light.living_room_front_downlights
-#   Rocker 2 (Channel 2) → light.living_room_rear_downlights
-# The lights follow the rocker: rocker on (sensor on) turns the group on,
-# rocker off turns it off. If the lights were changed elsewhere (remote,
-# app) the rocker can already match them, and that flip does nothing; flip
-# it back to get them in step again.
+#   Rocker 1 (Channel 1) → toggles light.living_room_front_downlights
+#   Rocker 2 (Channel 2) → toggles light.living_room_rear_downlights
+# Every flip, up or down, toggles that half: on if it's off, off if any of it
+# is on. (v2 made the lights follow the rocker's position, so after the remote
+# or the dashboard had changed them, the next flip could do nothing.)
 #
 # Leave switch.sonoff_mini_zb2gs_channel_1 / _2 (the relays) on: they feed
 # the bulbs. Power-on behaviour is PreviousValue, so they come back on after
@@ -43,7 +42,7 @@ automation:
         id: light.living_room_rear_downlights
     actions:
       # A bulb that doesn't answer shouldn't fail the run (the rest still change)
-      - action: "light.turn_{{ trigger.to_state.state }}"
+      - action: light.toggle
         continue_on_error: true
         target:
           entity_id: "{{ trigger.id }}"

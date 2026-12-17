@@ -1,16 +1,26 @@
-# Living Room downlights  (v1)
+# Living Room downlights  (v2)
 # Save as /config/packages/living_room_downlights.yaml
 # Requires in configuration.yaml (already there for hive_call_for_heat):
 #   homeassistant:
 #     packages: !include_dir_named packages
 #
-# The Living Room has eight IKEA TRADFRI GU10 downlights (ZHA, IDs confirmed
-# 7 Dec 2026), split into two groups by where they are in the room:
-#   light.living_room_front_downlights - the four Front bulbs plus the TV one
-#   light.living_room_rear_downlights  - the four Rear bulbs
-#   light.living_room_downlights       - both groups together
+# The Living Room has eight IKEA TRADFRI GU10 CWS downlights (ZHA), split
+# into two halves of the room. Every bulb is light.living_room_<half>_<spot>_downlight
+# (renamed 17 Dec 2026; the spot is where it sits within its half):
+#   light.living_room_front_downlights - Front: Left, TV, Forward Right, Back Right
+#   light.living_room_rear_downlights  - Rear: Front Left, Front Right, Back Left, Back Right
+#   light.living_room_downlights       - both halves: what the remote's On button
+#                                        and the dashboard's Living Room header use
 # Each group is on while any bulb in it is on; brightness / colour temperature
 # go to every bulb in it.
+#
+# The filament floor lamp (light.living_room_floor_lamp) and the Christmas
+# tree plug (switch.christmas_tree) aren't downlights, so they're in none of
+# these groups; Off on the remote and on the dashboard turns them off too.
+#
+# All three groups have the Living Room area (set in the entity registry,
+# 17 Dec 2026), so the lighting card shows Living Room Downlights as the room
+# control and Front / Rear as tiles.
 # Load without a restart: Developer tools → YAML → reload Group entities.
 
 light:
@@ -18,17 +28,17 @@ light:
     name: Living Room Front Downlights
     unique_id: living_room_front_downlights
     entities:
-      - light.front_left_downlight
-      - light.living_room_front_back_right_downlight
+      - light.living_room_front_left_downlight
+      - light.living_room_front_tv_downlight
       - light.living_room_front_forward_right_downlight
-      - light.tv_downlight
+      - light.living_room_front_back_right_downlight
 
   - platform: group
     name: Living Room Rear Downlights
     unique_id: living_room_rear_downlights
     entities:
-      - light.rear_front_left_downlight
-      - light.rear_front_right_downlight
+      - light.living_room_rear_front_left_downlight
+      - light.living_room_rear_front_right_downlight
       - light.living_room_rear_back_left_downlight
       - light.living_room_rear_back_right_downlight
 

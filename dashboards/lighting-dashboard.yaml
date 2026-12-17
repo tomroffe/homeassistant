@@ -3,7 +3,7 @@
 # "Lighting", URL "dashboard-lighting". Open it → pencil → three dots → Raw
 # configuration editor → replace everything with this.
 #
-# Needs the resource /local/lighting-card.js?v=2
+# Needs the resource /local/lighting-card.js?v=4
 #
 # Lights, rooms and floors come from the area and floor registries, so
 # assigning a light to an area in HA is enough to move it here.
@@ -33,6 +33,15 @@ views:
           - switch.christmas_lights
           - switch.kitchen_smart_socket
           - switch.library_christmas_star_light
+          - switch.christmas_tree
+        # Not lights anyone wants here. The Hue bridge's "Living Room" room has
+        # none of the Living Room's lights (they're all on ZHA), so its 13
+        # scenes do nothing there; they'd also show up in the Library, which is
+        # the area HA gave them. Delete that room in the Hue app and this line
+        # can go.
+        exclude: &exclude
+          - scene.living_room_*
+          - light.kitchen_samsung_dryer_da_wm_tp1_21_common_drum_light
         # Names and icons, shared by all three tabs. The first two are lights
         # with no area in HA: assign the device an area under Settings →
         # Devices and those lines can go.
@@ -45,7 +54,22 @@ views:
           light.top_standing_lamp: { hide: true }
           light.middle_standing_lamp: { hide: true }
           light.bottom_standing_lamp: { hide: true }
-          switch.christmas_lights: { name: Stars, icon: mdi:star-outline }
+          # Living Room: header = all downlights (light.living_room_downlights),
+          # tiles = Front, Rear, Floor Lamp, Christmas Tree. The eight bulbs are
+          # in the Front / Rear sheets (packages/living_room_downlights.yaml).
+          light.living_room_front_downlights: { name: Front, icon: mdi:ceiling-light-multiple }
+          light.living_room_rear_downlights: { name: Rear, icon: mdi:ceiling-light-multiple }
+          light.living_room_front_left_downlight: { hide: true }
+          light.living_room_front_tv_downlight: { hide: true }
+          light.living_room_front_forward_right_downlight: { hide: true }
+          light.living_room_front_back_right_downlight: { hide: true }
+          light.living_room_rear_front_left_downlight: { hide: true }
+          light.living_room_rear_front_right_downlight: { hide: true }
+          light.living_room_rear_back_left_downlight: { hide: true }
+          light.living_room_rear_back_right_downlight: { hide: true }
+          light.living_room_floor_lamp: { name: Floor Lamp, icon: mdi:floor-lamp }
+          switch.christmas_tree: { name: Christmas Tree, icon: mdi:pine-tree }
+          switch.christmas_lights: { name: Christmas Lights, icon: mdi:string-lights }
           switch.kitchen_smart_socket: { name: Christmas Star, icon: mdi:star-outline }
           switch.library_christmas_star_light: { name: Christmas Star, icon: mdi:star-outline }
           switch.annex_christmas_star_light: { name: Christmas Star, icon: mdi:star-outline }
@@ -76,6 +100,7 @@ views:
         outside_areas: *outside_areas
         include:
           - switch.annex_christmas_star_light
+        exclude: *exclude
         entities: *entities
 
   - title: Outside
@@ -86,6 +111,7 @@ views:
       - type: custom:lighting-card
         floors: [outside]
         outside_areas: *outside_areas
+        exclude: *exclude
         entities: *entities
 
 # One room on another dashboard (e.g. the House view). Paste as a Manual card:

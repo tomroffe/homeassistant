@@ -1,4 +1,4 @@
-# Living Room switch  (v2)
+# Living Room switch  (v3)
 # Save as /config/packages/living_room_switch.yaml
 # Requires packages/living_room_downlights.yaml (the three light groups).
 # Requires in configuration.yaml (already there for hive_call_for_heat):
@@ -6,9 +6,10 @@
 #     packages: !include_dir_named packages
 #
 # The IKEA Remote Control N2 (STYRBAR, ZHA, device "Switch" in Living Room)
-# controls the Living Room downlights:
-#   On  button: 1 press = Front on,  2 presses = Rear on,  3 = both on
-#   Off button: 1 press = Front off, 2 presses = Rear off, 3 = both off
+# controls the Living Room:
+#   On:  all the downlights on, at once (they come back as they were)
+#   Off: everything off, at once: the downlights, the floor lamp and the
+#     Christmas tree plug (the same as Off on the dashboard's Living Room header)
 #   Right / Left: next / previous scene (Relax → Read → Bright → Night, and
 #     round again), set on whichever downlights are on. If none are on, it
 #     turns all of them on in that scene.
@@ -16,44 +17,26 @@
 #   Hold Right / Left: cooler / warmer white while held
 #   Holds act on whichever downlights are on, like the scenes. Hold On with
 #   everything off brings all of them up from off; the others do nothing then.
+# Front / Rear on their own are on the wall switch rockers
+# (packages/living_room_wall_switch.yaml).
+#
+# v2 counted presses (1 = Front, 2 = Rear, 3 = both) and waited 550 ms after
+# every press to see if another came. That made a single press slow and only
+# do half the room, so v3 acts on the first press.
 #
 # ZHA reports each button as an event entity (event.living_room_switch_*):
 # the state is the time of the last press and `event_type` says what kind.
-# A short press is `press_end`. The remote has no double/triple-click, so the
-# On/Off automations count presses: each press adds 1 to a press counter
-# (input_number) and restarts the automation, and once no press has come for
-# CLICK_GAP (550 ms) it acts on the count, so a single press acts after that
-# gap, not instantly. Measured multi-clicks here had up to ~530 ms between
-# presses, so going much shorter turns double presses into two singles.
-#
-# Holds send long_press_start, then long_press_end on release. The hold
-# automation (mode: restart) steps the lights in a loop on the start event;
-# the end event restarts it, which stops the loop, and then does nothing.
+# A short press is `press_end`; a hold sends long_press_start, then
+# long_press_end on release, and no press_end. The hold automation
+# (mode: restart) steps the lights in a loop on the start event; the end event
+# restarts it, which stops the loop, and then does nothing.
 #
 # The scenes match the lighting card's Relax / Read / Bright / Night presets
 # (cards/lighting-card.js DEFAULT_PRESETS). The bulbs are TRADFRI GU10 CWS
 # (about 2200–4000 K); HA clamps kelvin to what the bulb supports.
 #
-# Load without a restart: Developer tools → YAML → reload Input numbers,
-# Input selects and Automations.
-
-# Press counters for the On/Off buttons. input_number rather than counter
-# because YAML counters can't be reloaded without a restart.
-input_number:
-  living_room_switch_on_presses:
-    name: Living Room switch On presses
-    icon: mdi:gesture-tap
-    min: 0
-    max: 10
-    step: 1
-    mode: box
-  living_room_switch_off_presses:
-    name: Living Room switch Off presses
-    icon: mdi:gesture-tap
-    min: 0
-    max: 10
-    step: 1
-    mode: box
+# Load without a restart: Developer tools → YAML → reload Input selects and
+# Automations.
 
 input_select:
   living_room_light_scene:
@@ -66,75 +49,41 @@ input_select:
       - Night
 
 automation:
-  - id: living_room_switch_on_button
-    alias: Living Room switch – On button (1 Front, 2 Rear, 3 both)
+  - id: living_room_switch_on_off
+    alias: Living Room switch – On / Off
     description: packages/living_room_switch.yaml
-    mode: restart
+    mode: queued
+    max: 5
     triggers:
       - trigger: state
         entity_id: event.living_room_switch_on_button
         not_from: [unavailable, unknown]
         not_to: [unavailable, unknown]
-    conditions:
-      - "{{ trigger.to_state.attributes.event_type == 'press_end' }}"
-    actions:
-      # set_value, not increment: increment errors at max and would stick there
-      - action: input_number.set_value
-        target:
-          entity_id: input_number.living_room_switch_on_presses
-        data:
-          value: "{{ [states('input_number.living_room_switch_on_presses') | float(0) | int + 1, 10] | min }}"
-      # CLICK_GAP: wait for another press. A new press restarts the automation.
-      - delay:
-          milliseconds: 550
-      - variables:
-          presses: "{{ states('input_number.living_room_switch_on_presses') | float(1) | int }}"
-      - action: input_number.set_value
-        target:
-          entity_id: input_number.living_room_switch_on_presses
-        data:
-          value: 0
-      - action: light.turn_on
-        target:
-          entity_id: >-
-            {{ {1: 'light.living_room_front_downlights',
-                2: 'light.living_room_rear_downlights'}.get(presses,
-                'light.living_room_downlights') }}
-
-  - id: living_room_switch_off_button
-    alias: Living Room switch – Off button (1 Front, 2 Rear, 3 both)
-    description: packages/living_room_switch.yaml
-    mode: restart
-    triggers:
+        id: "on"
       - trigger: state
         entity_id: event.living_room_switch_off_button
         not_from: [unavailable, unknown]
         not_to: [unavailable, unknown]
+        id: "off"
     conditions:
       - "{{ trigger.to_state.attributes.event_type == 'press_end' }}"
     actions:
-      # set_value, not increment: increment errors at max and would stick there
-      - action: input_number.set_value
-        target:
-          entity_id: input_number.living_room_switch_off_presses
-        data:
-          value: "{{ [states('input_number.living_room_switch_off_presses') | float(0) | int + 1, 10] | min }}"
-      # CLICK_GAP: wait for another press. A new press restarts the automation.
-      - delay:
-          milliseconds: 550
-      - variables:
-          presses: "{{ states('input_number.living_room_switch_off_presses') | float(1) | int }}"
-      - action: input_number.set_value
-        target:
-          entity_id: input_number.living_room_switch_off_presses
-        data:
-          value: 0
-      - action: light.turn_off
-        target:
-          entity_id: >-
-            {{ {1: 'light.living_room_front_downlights',
-                2: 'light.living_room_rear_downlights'}.get(presses,
-                'light.living_room_downlights') }}
+      # A bulb that doesn't answer shouldn't fail the run (the rest still change)
+      - if: "{{ trigger.id == 'on' }}"
+        then:
+          - action: light.turn_on
+            continue_on_error: true
+            target:
+              entity_id: light.living_room_downlights
+        else:
+          # homeassistant.turn_off, because the tree is a switch, not a light
+          - action: homeassistant.turn_off
+            continue_on_error: true
+            target:
+              entity_id:
+                - light.living_room_downlights
+                - light.living_room_floor_lamp
+                - switch.christmas_tree
 
   - id: living_room_switch_scene_buttons
     alias: Living Room switch – Left / Right cycle scenes

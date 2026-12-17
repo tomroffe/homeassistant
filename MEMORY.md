@@ -52,7 +52,7 @@ Keep README.md's tables (versions, resource URLs) in step with the table below.
 | `cards/travel-time-card.js` | `/config/www/` | `/local/travel-time-card.js?v=1` | v1 |
 | `cards/energy-usage-card.js` | `/config/www/` | `/local/energy-usage-card.js?v=1` | v1 |
 | `cards/dehumidifier-card.js` | `/config/www/` | `/local/dehumidifier-card.js?v=2` | v2 |
-| `cards/lighting-card.js` | `/config/www/` | `/local/lighting-card.js?v=2` | v2 |
+| `cards/lighting-card.js` | `/config/www/` | `/local/lighting-card.js?v=4` | v3 (deployed 17 Dec 2026 as `?v=4`: a first v3 upload went out as `?v=3` and was then patched; v2 kept on the Pi as `lighting-card.js.v2.bak`) |
 | `cards/fuel-prices-card.js` | `/config/www/` | `/local/fuel-prices-card.js?v=1` | v1 (deployed 6 Dec 2026 with the resource and the Fuel dashboard) |
 | `floorplan/house.svg`, `floorplan/house.css` | `/config/www/floorplan/` | n/a (loaded with `cache: false`) | v1 (deployed 12 Dec 2026) |
 | `dashboards/floorplan-dashboard.yaml` | Floorplan dashboard (`dashboard-floorplan`) → Raw configuration editor | n/a | v1 (created over the WebSocket API 12 Dec 2026) |
@@ -69,6 +69,7 @@ Keep README.md's tables (versions, resource URLs) in step with the table below.
 | `packages/travel_time_refresh.yaml` | `/config/packages/` | n/a (package) | v1 |
 | `packages/driveway_floodlight.yaml` | `/config/packages/` | n/a (package) | v1 (installed 27 Nov 2026; old UI automation deleted) |
 | `packages/annex_garden_light_switch.yaml` | `/config/packages/` | n/a (package) | v1 (installed 30 Nov 2026): Sonoff ZBMINIR2 "Annex Garden Light Switch" (Z2M, `0x6ce4a4fffe5cc3ab`) in detach relay mode + edge trigger; MQTT trigger on `zigbee2mqtt/Annex Garden Light Switch/action` payload `toggle` → `light.toggle light.annex_garden_light`, or relay back on if it's off. Tested end to end with simulated MQTT publishes |
+| `packages/living_room_downlights.yaml`, `living_room_switch.yaml`, `living_room_wall_switch.yaml`, `christmas_lights.yaml` | `/config/packages/` | n/a (package) | v2 / v3 / v3 / v2 (deployed 17 Dec 2026; the previous copies are in `/root/*.yaml.bak-20261217` on the Pi) |
 | `packages/annex_climate.yaml` | `/config/packages/` | n/a (package) | v1 (installed 27 Nov 2026): `sensor.annex_average_temperature` / `_humidity`, mean of Annex Office + Annex Bedroom SNZB-02D, for the second climate overview card ("Annex inside") on the House view. Each climate card compares with its own building's outdoor sensor: house card `outside: sensor.nexus_th_4_temperature`, annex card `outside: sensor.driveway_motion_sensor_temperature` (both use the driveway sensor for light) |
 
 Resources are added in **Settings → Dashboards → ⋮ → Resources**, type **JavaScript module**. Always change the `?v=` number after replacing a file, or browsers and the phone app keep the old cached copy.
@@ -205,17 +206,19 @@ For the landing dehumidifier: Arete® Two 12L Dehumidifier/Air Purifier on Tuya 
 - The device's `fan.*` entity only turns on and off (features 48), the same as the humidifier, so the card doesn't use it. The fault bitmap labels are tankfull, defrost, E1, E2, L2, L3, L4 and wet. HA exposes tank full, defrost, wet and temperature error; what "wet" means isn't documented, so its banner just shows the entity name.
 - History: one `history_during_period` call for the humidifier (state, `humidity`, `current_humidity` attributes), the humidity sensor and the tank sensor. Stats: running time, humidity range (dew point if `temperature_entity`), on target (share of running time ≤ target + tolerance) and tank-full count.
 
-### `lighting-card.js` (v2)
+### `lighting-card.js` (v3)
 Replaces the auto-generated Lights dashboard. It needs no config, because everything comes from `hass.entities` / `hass.devices` / `hass.areas` / `hass.floors`.
 
 Options:
-- Filters: `areas`, `floors` (floor IDs plus `outside` / `other`), `outside_areas`, `outside_name`, `include` (e.g. `switch.*` plugs), `exclude`.
+- Filters: `areas`, `floors` (floor IDs plus `outside` / `other`), `outside_areas`, `outside_name`, `include` (e.g. `switch.*` plugs), `exclude` (v3: `*` wildcards, applies to scenes too).
 - Per entity: `entities: {id: {name, icon, area, hide}}`.
 - Features: `presets` (list or `false`), `scenes`, `history`, `history_hours`, `show_summary`, `title`.
 
 How it works:
 - **Rooms and groups.** One room per area with lights, in registry order. A group light is a Hue group (`is_hue_group`) or an HA group (`entity_id` list).
-  - A group in an area becomes the room's header tile. If an area has two groups, the Hue `hue_type: room` one, or the one named like the area, wins; the other becomes a tile.
+  - A group in an area becomes the room's header tile. If an area has two groups, the one that **covers** the other wins (v3: the other is a nested member, or its bulbs are a strict subset); otherwise the Hue `hue_type: room` one, or the one named like the area. The loser becomes a tile. v2 had no covers rule, so the Living Room header picked Front (first in state order) and only controlled half the room.
+  - v3: room tiles are groups first (by name), then single lights, unavailable last. A group tile carries `leaves` (bulbs, through nested groups) and `members`; its sheet lists the members, even ones hidden with `hide`. Switch groups (`switch.christmas_lights`) get `leaves` too.
+  - An unavailable HA light group has no `entity_id` attribute, so it looks like a plain light; give it an area in the registry so it still lands in the right room (done for `light.standing_lamp` → kitchen).
   - Members come from `entity_id`, else from Hue's `lights` (friendly names).
   - A group with no area takes its members' area. A group spanning one floor, or named like a floor, becomes that floor's group (tune button on the floor header). Otherwise it goes under Other.
   - A room with no group and one light makes the header control that light directly, with no tile grid.
@@ -228,10 +231,12 @@ How it works:
   - `switch.*` uses `homeassistant.turn_on/off`.
   - While dragging, calls are throttled to one per 300 ms. A final call on release is skipped if it repeats the last one within 1 s.
   - Values show at once and stay until the state matches (brightness ±2 %, Kelvin ±max(60, 3 %), hue/sat ±8) or 15 s pass.
-- **Presets.** They target the room's live members (not the group), so each bulb is clamped separately. A chip is "active" when every live member matches.
+- **Counting (v3).** By bulbs and plugs (`leaves`), deduplicated: the summary counts unique on IDs, a room counts its tiles' leaves. Before, a group tile and its bulbs were counted twice.
+- **Room on/off (v3).** The header reads as on if its group or anything in the room is on (not while its own Off is pending, or it flashes back on). Turning it off sends off to the group plus `extra` (tiles the group doesn't cover: floor lamp, plugs); turning it on turns on the group only.
+- **Presets.** v3: they target the room's lights that are on, or the room group (else all lights) if none are, the same rule as the Living Room remote's scenes; never plugs. A chip is "active" when every light that's on matches. Room panels show presets plus one **Scenes · N** chip that opens the sheet; the sheet has separate Presets and Scenes rows. Chips wrap (v2's sideways scroll had a hidden scrollbar, unusable with a mouse wheel).
 - **Scenes.** A scene belongs to a room if it is in the area, or if its Hue `group_name` matches the area or group name.
 - **History.** One `history_during_period` call (`minimal_response`, `no_attributes`) for every shown entity, since midnight, refetched every 5 min. Runs are brought up to date from `last_changed` between fetches. A room's on-time is the union of its members and its group, so Hue rooms whose bulbs aren't in HA still count.
-- **Tested.** Harness with a mock of the 9 Nov screenshot. **Not yet checked against the real entity dump**, so the template output still needs to be compared: Hue group attributes, area IDs for `outside_areas`, and where `light.annex` and `Hue smart plug 1` land.
+- **Tested.** v3 was run against a live snapshot (`get_states` + entity/device/area/floor registries over WS) in Node with a stub `HTMLElement`, then screenshotted on the real dashboard with headless Chrome at 1400 and 400 px, including opening the Front sheet.
 
 ### `fuel-prices-card.js` (v1)
 For the **Fuel Prices** integration (HACS, domain `fuel_prices`, config entry `01M948HYPJSZ3DZD5PXCXFFX1V`, set up 5 Dec 2026, about 22:47). 18 station sensors around three search points: Colchester, Rivenhall/Witham and Ipswich/Capel. Each sensor's state is the station name. Attributes: `available_fuels` (£/L: E10, E5, B7, SDV = B7_PREMIUM, HVO), `fuel_details.<fuel>.last_updated` (when the station reported it), `latitude`/`longitude`, `brand`, `address`, `postal_code`, `area` (the search point) and `next_update`. `props` holds `opening_times.usual_days.<day>` (`open`, `close`, `is_24_hours`), `bank_holiday`, `amenities`, `is_supermarket_service_station`, `is_motorway_service_station`, `temporary_closure` and `public_phone_number`. The integration refreshes once a day.
@@ -257,11 +262,20 @@ For the **Fuel Prices** integration (HACS, domain `fuel_prices`, config entry `0
 
 **Annex view** (`bergholt-road/annex`, 27 Nov 2026): Annex (camera, desk lamp) | Heating (annex thermostat dial, Mode tile, Office/Bedroom temperature and humidity tiles) | Climate (annex climate overview, annex heating-stats-card) | Decking Porch Light | Sonos. The Garden Decking tile points at `light.driveway_floodlight` (set by Tom in the UI); the decking light itself is `light.annex_garden_light`, so this is probably a mistake — asked, not changed.
 
-**Lighting dashboard** (URL `dashboard-lighting`, from `lighting-dashboard.yaml`, deployed 28 Nov 2026): three panel tabs of `custom:lighting-card`, sharing `outside_areas` [front_door, front_garden, alleyway, driveway, garden] via YAML anchors.
+**Lighting dashboard** (URL `dashboard-lighting`, from `lighting-dashboard.yaml`, deployed 28 Nov 2026, Living Room rework 17 Dec 2026): three panel tabs of `custom:lighting-card`, sharing `outside_areas` [front_door, front_garden, alleyway, driveway, garden], `exclude` and `entities` via YAML anchors.
+- Living Room: header = `light.living_room_downlights`; tiles Front, Rear, Floor Lamp, Christmas Tree. The 8 bulbs are `hide: true` and reachable from the Front / Rear sheets (and the floorplan).
+- `exclude`: `scene.living_room_*` (13 Hue scenes from the bridge's "Living Room" room, which has none of the Living Room's lights, all ZHA; HA put the scenes in the Library area, so they cluttered both rooms. Tom can delete that Hue room, then drop the line) and the Samsung dryer drum light.
 - *House* (`lights`, icon `mdi:lamps`): `floors: [ground_floor, first_floor, other]`.
 - *Annex* (`annex`): `floors: [annex]` plus `include: switch.annex_christmas_star_light`.
 - *Outside* (`outside`): `floors: [outside]`.
 - `light.desk_lamp` (→ annex_office) and `light.driveway_floodlight` (→ driveway) have no area in HA, so every tab sets their area under `entities:`. These can go once the devices get areas.
+
+**Living Room lighting** (reworked 17 Dec 2026, after Tom found it "all over the place"). One rule for every control: **On = the downlights, Off = the whole room** (downlights, `light.living_room_floor_lamp`, `switch.christmas_tree`).
+- Remote (IKEA STYRBAR, `living_room_switch.yaml` v3): On / Off act on the first press. v2 counted presses (1 Front, 2 Rear, 3 both) with a 550 ms wait, so one press of Off left the Rear on; Tom had copied the rocker split onto the remote and agreed one press for everything is more intuitive. The automation is `automation.living_room_switch_on_off`; the v2 on/off automations and the `input_number.living_room_switch_*_presses` counters are gone (registry entries removed). A hold sends no `press_end` (checked: hold-Off at 17:30 16 Dec didn't fire the Off automation).
+- Wall switch (`living_room_wall_switch.yaml` v3): every flip toggles its half. v2 set the half to the rocker's position, so after the remote changed things a flip could do nothing.
+- Entity IDs renamed 17 Dec 2026 (WS `config/entity_registry/update` with `new_entity_id`; the recorder keeps history across renames): `front_left_downlight`, `tv_downlight` (→ `front_tv`), `rear_front_left_downlight`, `rear_front_right_downlight` all became `light.living_room_<half>_<spot>_downlight`, and `light.signify_netherlands_b_v_lwo001` became `light.living_room_floor_lamp`. Friendly names still come from the device names (e.g. "Black Filament Bulb Floor Light"; the dashboard shows "Floor Lamp"). Only the downlights package and the floorplan dashboard used the old IDs.
+- The three downlight groups have area `living_room` in the registry (set 17 Dec 2026); before that `light.living_room_downlights` had no area and ended up under Other lights.
+- Scenes on the remote: Read and Bright both cap at 4000 K on these bulbs, and Night (2000 K) caps at 2200 K, the same colour as Relax, so the four mostly differ in brightness. Not changed; the values match the card's presets.
 
 **Heating dashboard** (URL `dashboard-heating`, from `heating-dashboard.yaml`):
 - *Whole house* (2 columns): house dial | History stats card, then Boiler tiles (Hive, Rooms calling, Pause boiler control), then the Dehumidifier heading and `dehumidifier-card` (name "Landing").

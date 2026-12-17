@@ -48,7 +48,7 @@ MEMORY.md     background, decisions and gotchas
 | Travel time | `cards/travel-time-card.js` | `/local/travel-time-card.js?v=1` | `dashboards/outdoor-cards.yaml` | Google Maps Travel Time, `packages/travel_time_refresh.yaml` |
 | Energy usage | `cards/energy-usage-card.js` | `/local/energy-usage-card.js?v=1` | `dashboards/energy-card.yaml` | Energy sensors with long-term statistics |
 | Dehumidifier | `cards/dehumidifier-card.js` | `/local/dehumidifier-card.js?v=2` | `dashboards/dehumidifier-card.yaml` | A `humidifier.*` entity (Tuya Arete Two here) |
-| Lighting | `cards/lighting-card.js` | `/local/lighting-card.js?v=2` | `dashboards/lighting-dashboard.yaml` | Lights assigned to areas (and areas to floors) |
+| Lighting | `cards/lighting-card.js` | `/local/lighting-card.js?v=4` | `dashboards/lighting-dashboard.yaml` | Lights assigned to areas (and areas to floors) |
 | Fuel prices | `cards/fuel-prices-card.js` | `/local/fuel-prices-card.js?v=1` | `dashboards/fuel-dashboard.yaml` | Fuel Prices (HACS, `fuel_prices`) |
 
 | Package | File | What it does |
@@ -57,10 +57,11 @@ MEMORY.md     background, decisions and gotchas
 | Travel time refresh | `packages/travel_time_refresh.yaml` | Refreshes the travel sensors every 15 min, 06:00–20:00, to stay in Google's free tier |
 | Annex climate | `packages/annex_climate.yaml` | Annex average temperature and humidity (office + bedroom sensors) for the Annex climate overview card |
 | Driveway floodlight | `packages/driveway_floodlight.yaml` | Driveway floodlight on with motion after dark, off a few minutes after motion clears (Zigbee2MQTT) |
-| Christmas lights | `packages/christmas_lights.yaml` | `switch.christmas_lights`: one switch for the Annex, Kitchen and Library smart plugs with Christmas lights in |
+| Christmas lights | `packages/christmas_lights.yaml` | `switch.christmas_lights`: one switch for the Annex, Kitchen, Library and Living Room (tree) smart plugs with Christmas lights in |
 | Standing lamp | `packages/standing_lamp.yaml` | `light.standing_lamp`: the Kitchen standing lamp's three Hue bulbs as one light |
-| Living Room downlights | `packages/living_room_downlights.yaml` | `light.living_room_front_downlights` (Front + TV), `light.living_room_rear_downlights` (Rear), and `light.living_room_downlights` for both |
-| Living Room switch | `packages/living_room_switch.yaml` | IKEA Remote Control N2: On/Off ×1 Front, ×2 Rear, ×3 both; Left/Right cycle Relax, Read, Bright, Night; hold On/Off to dim, Left/Right for warmer/cooler |
+| Living Room downlights | `packages/living_room_downlights.yaml` | `light.living_room_front_downlights` (Front + TV), `light.living_room_rear_downlights` (Rear), and `light.living_room_downlights` for both. Bulbs are `light.living_room_<half>_<spot>_downlight` |
+| Living Room switch | `packages/living_room_switch.yaml` | IKEA Remote Control N2: On = all downlights on, Off = everything off (downlights, floor lamp, Christmas tree), both instant; Left/Right cycle Relax, Read, Bright, Night; hold On/Off to dim, Left/Right for warmer/cooler |
+| Living Room wall switch | `packages/living_room_wall_switch.yaml` | Two-gang Sonoff MINI-ZB2GS in detach relay mode: every flip of rocker 1 toggles Front, rocker 2 toggles Rear |
 | Annex garden light switch | `packages/annex_garden_light_switch.yaml` | The Annex garden wall switch (Sonoff ZBMINIR2 in detach relay mode) toggles the Hue bulb `light.annex_garden_light` |
 
 ## Requirements
@@ -388,15 +389,20 @@ has its own **Off** button, and the Outside section shows the next sunset or sun
 Each room panel has:
 
 - **A header tile for the room.** It controls the room's Hue room or HA light group
-  if there is one, otherwise all of the room's lights. It shows "2 of 3 on" and the
-  brightness.
-- **Today's on-time**: a strip showing when any light in the room was on, and the
-  total.
-- **Scene and preset chips.** Hue scenes for the room come first, then Relax, Read,
-  Bright and Night. Presets set each bulb's white to the nearest temperature it
-  supports. The chip lights up when the room already matches the preset.
-- **A tile per light**, tinted with the bulb's real colour and filled to its
-  brightness.
+  if there is one (when there are several, the one that contains the others, e.g.
+  all downlights over Front / Rear), otherwise all of the room's lights. It shows
+  "2 of 3 on" and the brightness, and reads as on while anything in the room is.
+  Turning it **off** turns off everything in the room, lamps and plugs included;
+  turning it on turns on the group.
+- **Preset chips**: Relax, Read, Bright and Night. They change the lights that are
+  on, or the whole room if none are, and never switch plugs. Presets set each bulb's
+  white to the nearest temperature it supports. The chip lights up when the lights
+  that are on match it. Rooms with Hue scenes get a **Scenes · N** chip that opens
+  the sheet with them.
+- **A tile per light or group**, tinted with the bulb's real colour and filled to its
+  brightness. Groups come first.
+- **Today's on-time**: a labelled strip showing when any light in the room was on,
+  and the total.
 
 On a tile or the room header:
 
@@ -405,7 +411,11 @@ On a tile or the room header:
 - **Tap anywhere else** to open the control sheet. It shows brightness, white
   temperature across that bulb's own Kelvin range, a colour wheel and swatches,
   effects and today's on-time, with only the controls the bulb supports. A room's
-  sheet also lists its lights.
+  sheet also lists its lights, and a group's sheet lists its own bulbs (even ones
+  hidden from the grid with `hide`).
+
+Counts are of bulbs and plugs, so a group shown next to its own bulbs, or a plug
+that is also in a group of plugs, counts once.
 
 Unavailable lights are dimmed with an orange dot and sorted last. Tapping one opens
 Home Assistant's more-info dialog.
@@ -419,7 +429,7 @@ type: custom:lighting-card
 # areas: [library]                 # one room (no summary or floor header)
 # floors: [ground_floor, outside]  # some floors; also accepts outside and other
 # include: [switch.reading_lamp_plug]
-# exclude: [light.hue_smart_plug_1]
+# exclude: [light.hue_smart_plug_1, scene.living_room_*]   # * matches anything
 # entities:                        # per light: name, icon, area, hide
 #   switch.reading_lamp_plug: { area: library, icon: mdi:floor-lamp }
 # presets: false                   # or a list of { name, icon, brightness, kelvin | hs_color }
