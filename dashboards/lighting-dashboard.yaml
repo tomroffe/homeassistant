@@ -10,10 +10,12 @@
 #
 # Three tabs, each the same card filtered differently:
 #   House   - Ground and First floor, plus any light with no area ("Other")
-#   Annex   - the Annex floor (Annex Bedroom, Annex Office)
+#   Annex   - the Annex floor (Annex Bedroom, Annex Office), plus Driveway and
+#             Garden (the lights around the annex)
 #   Outside - the areas in `outside_areas`
 # The anchors below keep the three tabs agreeing on what counts as outside and
-# where the area-less lights go.
+# where the area-less lights go. The Annex tab sets its own `outside_areas` so
+# its Outside section has only Driveway and Garden.
 
 title: Lighting
 views:
@@ -96,8 +98,9 @@ views:
     type: panel
     cards:
       - type: custom:lighting-card
-        floors: [annex]
-        outside_areas: *outside_areas
+        floors: [annex, outside]
+        # Only these two outside areas show here; they stay on the Outside tab too
+        outside_areas: [driveway, garden]
         include:
           - switch.annex_christmas_star_light
         exclude: *exclude
