@@ -154,6 +154,7 @@ views:
             stop_entity: button.kitchen_samsung_washer_da_wm_tp2_20_common_stop
             pause_entity: button.kitchen_samsung_washer_da_wm_tp2_20_common_pause
             remote_entity: binary_sensor.kitchen_samsung_washer_da_wm_tp2_20_common_smart_control
+            select_entity: select.kitchen_samsung_washer_da_wm_tp2_20_common_cycle
             color: '#3d8bd9'
             controls:
               - entity: select.kitchen_samsung_washer_da_wm_tp2_20_common_spin_speed
@@ -187,6 +188,7 @@ views:
             stop_entity: button.kitchen_samsung_dryer_da_wm_tp1_21_common_stop
             pause_entity: button.kitchen_samsung_dryer_da_wm_tp1_21_common_pause
             remote_entity: binary_sensor.kitchen_samsung_dryer_da_wm_tp1_21_common_smart_control
+            select_entity: select.kitchen_samsung_dryer_da_wm_tp1_21_common_cycle
             color: '#9c6ade'
         column_span: 1
       - type: grid

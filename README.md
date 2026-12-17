@@ -37,7 +37,7 @@ MEMORY.md     background, decisions and gotchas
 
 | Card | File | Resource URL | Dashboard YAML | Needs |
 |---|---|---|---|---|
-| Appliance dial | `cards/appliance-dial-card.js` | `/local/appliance-dial-card.js?v=6` | (House view) | Washing machine / dryer integration |
+| Appliance dial | `cards/appliance-dial-card.js` | `/local/appliance-dial-card.js?v=7` | (Appliances view) | Washing machine / dryer integration (LocalThings) |
 | Heating dial, rooms and stats | `cards/heating-dial-card.js` | `/local/heating-dial-card.js?v=10` | `dashboards/heating-dashboard.yaml` | `packages/hive_call_for_heat.yaml`, Better Thermostat, Hive |
 | Waste collection | `cards/waste-collection-card.js` | `/local/waste-collection-card.js?v=3` | `dashboards/waste-section.yaml` | Waste Collection Schedule |
 | Motion activity | `cards/motion-activity-card.js` | `/local/motion-activity-card.js?v=3` | `dashboards/camera-cards.yaml` | UniFi Protect |
@@ -119,18 +119,32 @@ A thermostat-style dial for the washing machine and tumble dryer: cycle progress
 the arc, phase and time left in the middle, and start / pause / stop buttons.
 Optional control tiles and an energy graph. Every other card copies its look.
 
+The buttons press `start_entity` / `stop_entity` / `pause_entity` (button
+entities, as LocalThings has). Without those they pick the matching option on
+`state_entity` when that is a select (the older SmartThings style).
+
 ```yaml
 type: custom:appliance-dial-card
 name: Washing Machine
-state_entity: select.washing_machine              # required: operating state select
-completion_entity: sensor.washing_machine_completion_time
-# select_entity: select.washing_machine_programme  # optional bottom pill
+state_entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_machine_state            # required: idle / active / pause
+job_entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_progress                   # phase shown while running
+completion_entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_estimated_finish    # timestamp
+progress_entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_progress_percent      # % for the arc
+start_entity: button.kitchen_samsung_washer_da_wm_tp2_20_common_start
+stop_entity: button.kitchen_samsung_washer_da_wm_tp2_20_common_stop
+pause_entity: button.kitchen_samsung_washer_da_wm_tp2_20_common_pause
+remote_entity: binary_sensor.kitchen_samsung_washer_da_wm_tp2_20_common_smart_control    # Start disabled while off
+select_entity: select.kitchen_samsung_washer_da_wm_tp2_20_common_cycle                   # bottom pill: the programme
 # controls:                                        # optional tiles: switches, selects, numbers, sensors
-#   - switch.washing_machine_child_lock
+#   - switch.kitchen_samsung_washer_da_wm_tp2_20_common_bubble_soak
 # graph:                                           # optional energy chart
-#   entity: sensor.washing_machine_energy
+#   entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_energy
 #   period: day                                    # hour, day, week or month
 ```
+
+The LocalThings cycle select stores a hex course code (`1c`); the frontend shows
+its name ("Eco 40-60") from the integration's per-board course table, and the
+card displays it the same way.
 
 ### Heating (`custom:heating-dial-card`, `custom:heating-rooms-card`, `custom:heating-stats-card`)
 
@@ -327,9 +341,9 @@ as the energy dashboard does.
 ```yaml
 type: custom:energy-usage-card
 entities:
-  - entity: sensor.washing_machine_energy
+  - entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_energy
     name: Washing Machine
-  - entity: sensor.tumble_dryer_energy
+  - entity: sensor.kitchen_samsung_dryer_da_wm_tp1_21_common_energy
     name: Tumble Dryer
 # price: 0.245                    # £/kWh, or a rate sensor
 # off_peak: ["00:30", "07:30"]
