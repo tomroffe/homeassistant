@@ -1,10 +1,14 @@
 /**
- * appliance-dial-card  (v6)
+ * appliance-dial-card  (v7)
  * A Home Assistant Lovelace card styled like the built-in thermostat card,
  * for washing machines and tumble dryers.
  *
- * - Arc shows cycle progress; centre shows phase and time left.
- * - Round buttons stop / start / pause (via the operating-state select).
+ * - Arc shows cycle progress (progress_entity in %, else time since start
+ *   against completion_entity); centre shows phase and time left.
+ * - Round buttons stop / start / pause: either button entities
+ *   (start_entity, stop_entity, pause_entity) or, without those, the
+ *   operating-state select. remote_entity (e.g. a "Smart Control" binary
+ *   sensor) disables Start while remote control is off.
  * - Optional bottom pill: any select entity (select_entity).
  * - Optional `controls:` tiles with coloured icons: switches toggle, selects
  *   open a picker, numbers get -/+, sensors show their value.
@@ -257,11 +261,15 @@ class ApplianceDialCard extends HTMLElement {
 
     this._els.stop.addEventListener("click", () => {
       if (c.confirm_stop && !window.confirm(`Stop the ${this._els.name.textContent}?`)) return;
-      this._selectMatching(/stop/i);
+      if (c.stop_entity) this._press(c.stop_entity);
+      else this._selectMatching(/stop/i);
     });
 
     this._els.play.addEventListener("click", () => {
-      if (this._running) this._selectMatching(/pause/i);
+      if (this._running) {
+        if (c.pause_entity) this._press(c.pause_entity);
+        else this._selectMatching(/pause/i);
+      } else if (c.start_entity) this._press(c.start_entity);
       else this._selectMatching(/run|start|resume/i);
     });
 
@@ -298,7 +306,7 @@ class ApplianceDialCard extends HTMLElement {
     // What is the machine doing?
     const raw = String(st.state).toLowerCase();
     const paused = raw.includes("pause");
-    const running = !paused && /run|start|wash|rinse|spin|dry|cool/.test(raw);
+    const running = !paused && /\bactive|run|start|wash|rinse|spin|dry|cool/.test(raw);
     const active = running || paused;
     this._running = running;
 
@@ -312,8 +320,11 @@ class ApplianceDialCard extends HTMLElement {
     const hasEnd = !Number.isNaN(end);
     const now = Date.now();
 
+    const pct = c.progress_entity ? parseFloat(h.states[c.progress_entity]?.state) : NaN;
     let progress = 0;
-    if (active && hasEnd) {
+    if (active && !Number.isNaN(pct)) {
+      progress = Math.min(1, Math.max(0, pct / 100));
+    } else if (active && hasEnd) {
       const start = Date.parse(st.last_changed);
       if (running && end > start) progress = Math.min(1, Math.max(0, (now - start) / (end - start)));
       else if (paused) progress = this._lastProgress ?? 0;
@@ -350,9 +361,14 @@ class ApplianceDialCard extends HTMLElement {
     e.handle.setAttribute("cy", (100 + 84 * Math.sin(a)).toFixed(2));
 
     // Buttons
-    e.buttons.style.display = this._controlEntity() ? "" : "none";
+    e.buttons.style.display = this._controlEntity() || c.start_entity || c.stop_entity ? "" : "none";
     e.playIcon.setAttribute("icon", running ? "mdi:pause" : "mdi:play");
     e.stop.disabled = !active;
+    const remoteOff = !!c.remote_entity && h.states[c.remote_entity]?.state === "off";
+    e.play.disabled = !running && remoteOff;
+    e.play.title = e.play.disabled
+      ? "Remote control is off: turn on Smart Control on the machine"
+      : running ? "Pause" : paused ? "Resume" : "Start";
 
     // Bottom select pill
     const sel = c.select_entity && h.states[c.select_entity];
@@ -729,6 +745,10 @@ class ApplianceDialCard extends HTMLElement {
       return;
     }
     this._hass.callService("select", "select_option", { entity_id: id, option });
+  }
+
+  _press(entityId) {
+    this._hass.callService("button", "press", { entity_id: entityId });
   }
 
   _ago(ms) {

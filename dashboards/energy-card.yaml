@@ -3,11 +3,11 @@
 type: custom:energy-usage-card
 title: Appliances
 entities:
-  - entity: sensor.washing_machine_energy
+  - entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_energy
     name: Washing Machine
     color: "#42a5f5"
-    # power: sensor.washing_machine_power   # found automatically if it has this name
-  - entity: sensor.tumble_dryer_energy
+    # power: sensor.washing_machine_power   # optional; LocalThings has no power sensor
+  - entity: sensor.kitchen_samsung_dryer_da_wm_tp1_21_common_energy
     name: Tumble Dryer
     color: "#9ccc65"
 range: 30d

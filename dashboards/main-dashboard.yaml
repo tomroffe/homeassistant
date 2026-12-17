@@ -10,7 +10,7 @@
 #   /local/outdoor-sensors-card.js?v=1
 #   /local/air-quality-card.js?v=1
 #   /local/travel-time-card.js?v=1
-#   /local/appliance-dial-card.js?v=6
+#   /local/appliance-dial-card.js?v=7
 #   /local/energy-usage-card.js?v=1
 #   /local/motion-activity-card.js?v=3
 #
@@ -146,36 +146,47 @@ views:
             heading_style: title
           - type: custom:appliance-dial-card
             name: Washing Machine
-            state_entity: select.washing_machine
-            job_entity: sensor.washing_machine_job_state
-            completion_entity: sensor.washing_machine_completion_time
+            state_entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_machine_state
+            job_entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_progress
+            completion_entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_estimated_finish
+            progress_entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_progress_percent
+            start_entity: button.kitchen_samsung_washer_da_wm_tp2_20_common_start
+            stop_entity: button.kitchen_samsung_washer_da_wm_tp2_20_common_stop
+            pause_entity: button.kitchen_samsung_washer_da_wm_tp2_20_common_pause
+            remote_entity: binary_sensor.kitchen_samsung_washer_da_wm_tp2_20_common_smart_control
             color: '#3d8bd9'
             controls:
-              - entity: select.washing_machine_spin_level
+              - entity: select.kitchen_samsung_washer_da_wm_tp2_20_common_spin_speed
                 name: Spin
                 icon: mdi:autorenew
                 color: '#26c6da'
-              - entity: select.washing_machine_water_temperature
+              - entity: select.kitchen_samsung_washer_da_wm_tp2_20_common_wash_temperature
                 name: Water Temp
                 icon: mdi:thermometer-water
                 color: '#ff7043'
-              - entity: select.washing_machine_detergent_dispense_amount
+              - entity: select.kitchen_samsung_washer_da_wm_tp2_20_common_detergent_quantity
                 name: Detergent
                 icon: mdi:bottle-tonic-outline
                 color: '#66bb6a'
-              - entity: switch.washing_machine_bubble_soak
+              - entity: switch.kitchen_samsung_washer_da_wm_tp2_20_common_bubble_soak
                 name: Bubble Soak
                 icon: mdi:chart-bubble
                 color: '#ab47bc'
-              - entity: number.washing_machine_rinse_cycles
+              - entity: select.kitchen_samsung_washer_da_wm_tp2_20_common_rinse_cycles
                 name: Rinse
                 icon: mdi:waves-arrow-up
                 color: '#42a5f5'
+                full_width: true
           - type: custom:appliance-dial-card
             name: Tumble Dryer
-            state_entity: select.tumble_dryer
-            job_entity: sensor.tumble_dryer_job_state
-            completion_entity: sensor.tumble_dryer_completion_time
+            state_entity: sensor.kitchen_samsung_dryer_da_wm_tp1_21_common_machine_state
+            job_entity: sensor.kitchen_samsung_dryer_da_wm_tp1_21_common_progress
+            completion_entity: sensor.kitchen_samsung_dryer_da_wm_tp1_21_common_estimated_finish
+            progress_entity: sensor.kitchen_samsung_dryer_da_wm_tp1_21_common_progress_percent
+            start_entity: button.kitchen_samsung_dryer_da_wm_tp1_21_common_start
+            stop_entity: button.kitchen_samsung_dryer_da_wm_tp1_21_common_stop
+            pause_entity: button.kitchen_samsung_dryer_da_wm_tp1_21_common_pause
+            remote_entity: binary_sensor.kitchen_samsung_dryer_da_wm_tp1_21_common_smart_control
             color: '#9c6ade'
         column_span: 1
       - type: grid
@@ -187,10 +198,10 @@ views:
           - type: custom:energy-usage-card
             title: Appliances
             entities:
-              - entity: sensor.washing_machine_energy
+              - entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_energy
                 name: Washing Machine
                 color: '#42a5f5'
-              - entity: sensor.tumble_dryer_energy
+              - entity: sensor.kitchen_samsung_dryer_da_wm_tp1_21_common_energy
                 name: Tumble Dryer
                 color: '#9ccc65'
             range: 30
