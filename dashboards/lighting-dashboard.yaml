@@ -3,7 +3,7 @@
 # "Lighting", URL "dashboard-lighting". Open it → pencil → three dots → Raw
 # configuration editor → replace everything with this.
 #
-# Needs the resource /local/lighting-card.js?v=4
+# Needs the resource /local/lighting-card.js?v=5
 #
 # Lights, rooms and floors come from the area and floor registries, so
 # assigning a light to an area in HA is enough to move it here.

@@ -1,4 +1,4 @@
-# Living Room wall switch  (v3)
+# Living Room wall switch  (v4)
 # Save as /config/packages/living_room_wall_switch.yaml
 # Requires packages/living_room_downlights.yaml (the light groups).
 # Requires in configuration.yaml (already there for hive_call_for_heat):
@@ -14,7 +14,8 @@
 #   Rocker 2 (Channel 2) → toggles light.living_room_rear_downlights
 # Every flip, up or down, toggles that half: on if it's off, off if any of it
 # is on. (v2 made the lights follow the rocker's position, so after the remote
-# or the dashboard had changed them, the next flip could do nothing.)
+# or the dashboard had changed them, the next flip could do nothing.) Turning
+# on comes up at the time-of-day level (packages/living_room_adaptive_lighting.yaml).
 #
 # Leave switch.sonoff_mini_zb2gs_channel_1 / _2 (the relays) on: they feed
 # the bulbs. Power-on behaviour is PreviousValue, so they come back on after
@@ -41,8 +42,11 @@ automation:
         not_to: [unavailable, unknown]
         id: light.living_room_rear_downlights
     actions:
-      # A bulb that doesn't answer shouldn't fail the run (the rest still change)
-      - action: light.toggle
+      # A bulb that doesn't answer shouldn't fail the run (the rest still change).
+      # turn_on / turn_off rather than light.toggle: Adaptive Lighting only steps
+      # into light.turn_on calls, so this way the half comes on at the
+      # time-of-day level instead of its old level first.
+      - action: "light.turn_{{ 'off' if is_state(trigger.id, 'on') else 'on' }}"
         continue_on_error: true
         target:
           entity_id: "{{ trigger.id }}"

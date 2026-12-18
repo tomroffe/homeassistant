@@ -1,4 +1,4 @@
-# Living Room switch  (v3)
+# Living Room switch  (v4)
 # Save as /config/packages/living_room_switch.yaml
 # Requires packages/living_room_downlights.yaml (the three light groups).
 # Requires in configuration.yaml (already there for hive_call_for_heat):
@@ -7,12 +7,16 @@
 #
 # The IKEA Remote Control N2 (STYRBAR, ZHA, device "Switch" in Living Room)
 # controls the Living Room:
-#   On:  all the downlights on, at once (they come back as they were)
+#   On:  all the downlights on, at once, at the level for the time of day
+#     (Adaptive Lighting, packages/living_room_adaptive_lighting.yaml). Pressed
+#     while they're on in a scene you chose, it hands them back to Auto.
 #   Off: everything off, at once: the downlights, the floor lamp and the
 #     Christmas tree plug (the same as Off on the dashboard's Living Room header)
-#   Right / Left: next / previous scene (Relax → Read → Bright → Night, and
-#     round again), set on whichever downlights are on. If none are on, it
-#     turns all of them on in that scene.
+#   Right / Left: next / previous scene (Auto → Relax → Read → Bright →
+#     Night, and round again), set on whichever downlights are on. If none
+#     are on, it turns all of them on in that scene. Auto = time of day; any
+#     other scene (or a hold) makes Adaptive Lighting leave those lights alone
+#     until they're turned off.
 #   Hold On / Off: brighter / dimmer while held (dimmer stops at 1%, never off)
 #   Hold Right / Left: cooler / warmer white while held
 #   Holds act on whichever downlights are on, like the scenes. Hold On with
@@ -35,6 +39,10 @@
 # (cards/lighting-card.js DEFAULT_PRESETS). The bulbs are TRADFRI GU10 CWS
 # (about 2200–4000 K); HA clamps kelvin to what the bulb supports.
 #
+# Adaptive Lighting: the switch is switch.adaptive_lighting_living_room and
+# its `lights` are the bulbs, not the groups, so Auto expands the groups with
+# expand(). If the integration is missing, On falls back to a plain turn_on.
+#
 # Load without a restart: Developer tools → YAML → reload Input selects and
 # Automations.
 
@@ -43,6 +51,7 @@ input_select:
     name: Living Room light scene
     icon: mdi:palette-outline
     options:
+      - Auto
       - Relax
       - Read
       - Bright
@@ -71,10 +80,32 @@ automation:
       # A bulb that doesn't answer shouldn't fail the run (the rest still change)
       - if: "{{ trigger.id == 'on' }}"
         then:
-          - action: light.turn_on
-            continue_on_error: true
+          - action: input_select.select_option
             target:
-              entity_id: light.living_room_downlights
+              entity_id: input_select.living_room_light_scene
+            data:
+              option: Auto
+          - if: "{{ has_value('switch.adaptive_lighting_living_room') }}"
+            then:
+              # Forget any scene chosen earlier, then turn on at the time-of-day level
+              - action: adaptive_lighting.set_manual_control
+                continue_on_error: true
+                data:
+                  entity_id: switch.adaptive_lighting_living_room
+                  lights: "{{ expand('light.living_room_downlights') | map(attribute='entity_id') | list }}"
+                  manual_control: false
+              - action: adaptive_lighting.apply
+                continue_on_error: true
+                data:
+                  entity_id: switch.adaptive_lighting_living_room
+                  lights: "{{ expand('light.living_room_downlights') | map(attribute='entity_id') | list }}"
+                  turn_on_lights: true
+                  transition: 1
+            else:
+              - action: light.turn_on
+                continue_on_error: true
+                target:
+                  entity_id: light.living_room_downlights
         else:
           # homeassistant.turn_off, because the tree is a switch, not a light
           - action: homeassistant.turn_off
@@ -115,7 +146,8 @@ automation:
             Read: { brightness_pct: 80, kelvin: 4000 }
             Bright: { brightness_pct: 100, kelvin: 4500 }
             Night: { brightness_pct: 5, kelvin: 2000 }
-          scene: "{{ scenes[states('input_select.living_room_light_scene')] }}"
+          choice: "{{ states('input_select.living_room_light_scene') }}"
+          scene: "{{ scenes.get(choice, {}) }}"
           front_on: "{{ is_state('light.living_room_front_downlights', 'on') }}"
           rear_on: "{{ is_state('light.living_room_rear_downlights', 'on') }}"
           # Only the half that's on; both halves if both or neither are on
@@ -124,14 +156,32 @@ automation:
             {%- elif front_on -%} light.living_room_front_downlights
             {%- else -%} light.living_room_rear_downlights
             {%- endif -%}
+          bulbs: "{{ expand(target_light) | map(attribute='entity_id') | list }}"
       # A bulb that doesn't answer shouldn't fail the run (the rest still change)
-      - action: light.turn_on
-        continue_on_error: true
-        target:
-          entity_id: "{{ target_light }}"
-        data:
-          brightness_pct: "{{ scene.brightness_pct }}"
-          color_temp_kelvin: "{{ scene.kelvin }}"
+      - if: "{{ choice == 'Auto' }}"
+        then:
+          # Back to time of day: forget the scene, then adapt (turning them on if off)
+          - action: adaptive_lighting.set_manual_control
+            continue_on_error: true
+            data:
+              entity_id: switch.adaptive_lighting_living_room
+              lights: "{{ bulbs }}"
+              manual_control: false
+          - action: adaptive_lighting.apply
+            continue_on_error: true
+            data:
+              entity_id: switch.adaptive_lighting_living_room
+              lights: "{{ bulbs }}"
+              turn_on_lights: true
+              transition: 1
+        else:
+          - action: light.turn_on
+            continue_on_error: true
+            target:
+              entity_id: "{{ target_light }}"
+            data:
+              brightness_pct: "{{ scene.brightness_pct }}"
+              color_temp_kelvin: "{{ scene.kelvin }}"
 
   - id: living_room_switch_hold
     alias: Living Room switch – hold to dim / change warmth

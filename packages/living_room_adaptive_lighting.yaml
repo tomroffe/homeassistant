@@ -1,0 +1,71 @@
+# Living Room adaptive lighting  (v1)
+# Save as /config/packages/living_room_adaptive_lighting.yaml
+# Requires the Adaptive Lighting custom integration (custom_components/adaptive_lighting,
+# v1.35.1) with a "Living Room" entry, and packages/living_room_downlights.yaml.
+# Requires in configuration.yaml (already there for hive_call_for_heat):
+#   homeassistant:
+#     packages: !include_dir_named packages
+#
+# Time-of-day lighting for the Living Room: every plain "turn on" (remote On,
+# wall rockers, the dashboard, the floorplan) gets a brightness and colour
+# temperature for the time of day, and lights that are on drift with it.
+#
+# What it does in winter (virtual sunset held at 18:00, sunrise at 07:00):
+#   daytime        100 %, 4000 K (the coolest the TRADFRI bulbs go)
+#   16:00 → 19:00  white warms from 4000 K to 2200 K
+#   17:00 → 22:00  brightness falls from 100 % to 25 %
+#   22:00 → 06:00  night mode: 5 %, 2200 K (the automation below)
+#   03:00 → 08:00  brightness rises again; white cools 06:00 → 09:00
+# In summer the real sunset (up to ~21:15) is later than 18:00, so the
+# evening ramps start later and night mode at 22:00 is a bigger step down.
+#
+# Choosing anything yourself (a remote scene, holding to dim, a dashboard
+# preset or slider) makes Adaptive Lighting leave those lights alone until
+# they're turned off. "Auto" (remote scene cycle, dashboard chip) hands them
+# back. Night mode starting at 22:00 doesn't override a scene you chose.
+#
+# ---- Adaptive Lighting settings ----
+# Adaptive Lighting entries made in the UI can't be configured in YAML
+# without a restart, so the entry was created through the config flow
+# (17 Dec 2026, entry 01MA331X7CYAFKPPTAKN0728P0) and these are its options.
+# Change them in Settings → Devices & services → Adaptive Lighting →
+# Living Room → Configure, and update this list to match.
+#   lights: the 8 bulbs (light.living_room_<half>_<spot>_downlight) and
+#           light.living_room_floor_lamp, as bulbs not groups
+#   min_brightness 25, max_brightness 100, min_color_temp 2200, max_color_temp 4000
+#   sleep_brightness 5, sleep_color_temp 2200, sleep_transition 10
+#   min_sunset_time 18:00:00, max_sunrise_time 07:00:00
+#   brightness_mode linear, time_light 3600, time_dark 14400
+#   color_temp_mode linear, time_light 7200, time_dark 3600
+#   interval 60, transition 0, initial_transition 1
+#   separate_turn_on_commands true, skip_redundant_commands true
+#     (IKEA TRADFRI can't fade brightness and colour at once, and ignores
+#     commands, even Off, during a colour fade, so no long fades)
+#   take_over_control true (pause_all), adapt_only_on_bare_turn_on true,
+#   detect_non_ha_changes false, reset_manual_control_on_sleep_mode_change false,
+#   intercept true, multi_light_intercept true, expand_light_groups true,
+#   include_config_in_attributes true (the lighting card reads `lights` from it)
+# Entities: switch.adaptive_lighting_living_room (on = adapting),
+#   switch.adaptive_lighting_living_room_sleep_mode (night mode),
+#   switch.adaptive_lighting_living_room_adapt_brightness / _adapt_color.
+#
+# Load without a restart: Developer tools → YAML → reload Automations.
+
+automation:
+  - id: living_room_night_mode
+    alias: Living Room – night mode 22:00 to 06:00
+    description: packages/living_room_adaptive_lighting.yaml
+    mode: single
+    triggers:
+      - trigger: time
+        at: "22:00:00"
+      - trigger: time
+        at: "06:00:00"
+      # Catch up if Home Assistant was down at either time
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: >-
+          switch.turn_{{ 'on' if now() >= today_at('22:00') or now() < today_at('06:00') else 'off' }}
+        target:
+          entity_id: switch.adaptive_lighting_living_room_sleep_mode

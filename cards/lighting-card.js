@@ -1,5 +1,5 @@
 /**
- * lighting-card  (v3)
+ * lighting-card  (v4)
  * A Home Assistant Lovelace card for every light in the house, in the same
  * style as appliance-dial-card.
  *
@@ -12,6 +12,10 @@
  *   header off turns off everything in the room, lamps and plugs included.
  *   Below it: quick presets (and a Scenes chip), a tile for each light or
  *   group, and today's on-time strip.
+ * - v4: rooms whose bulbs are in an Adaptive Lighting switch get an "Auto"
+ *   chip. It is lit while the time of day is in charge of every adapted light
+ *   that's on; tapping it clears manual control and re-adapts (turning the
+ *   room group on if everything is off). Needs include_config_in_attributes.
  * - Tiles show the bulb's real colour and brightness. Tap the icon to toggle,
  *   drag sideways to dim, tap anywhere else for the control sheet
  *   (brightness, white temperature over the bulb's own Kelvin range, colour
@@ -24,7 +28,7 @@
  * no options are required. See README.md for the options.
  *
  * Install: copy to /config/www/lighting-card.js and add the resource
- * /local/lighting-card.js?v=4 (type: JavaScript module).
+ * /local/lighting-card.js?v=5 (type: JavaScript module).
  */
 
 const AMBER = "var(--amber-color, #ffc107)";
@@ -465,8 +469,13 @@ class LightingCard extends HTMLElement {
       else other.push(gid);
     }
 
+    // Adaptive Lighting switches (they need include_config_in_attributes) and the bulbs each one adapts
+    const adaptiveSwitches = c.adaptive === false ? [] : Object.keys(h.states)
+      .filter((id) => dom(id) === "switch" && Array.isArray(h.states[id].attributes.configuration?.lights) && Array.isArray(h.states[id].attributes.manual_control))
+      .map((id) => ({ sw: id, lights: h.states[id].attributes.configuration.lights }));
+
     // Scenes by area or by Hue group name
-    const scenes = c.scenes === false ? [] : Object.keys(h.states).filter((id) => dom(id) === "scene" && !reg[id]?.hidden && !excl(id));
+    const scenes =c.scenes === false ? [] : Object.keys(h.states).filter((id) => dom(id) === "scene" && !reg[id]?.hidden && !excl(id));
 
     const units = new Map();
     const unavailableLast = (list) =>
@@ -524,12 +533,25 @@ class LightingCard extends HTMLElement {
         })
         .map((s) => ({ id: s, name: shortName(s, h.states[s].attributes.group_name || area.name), icon: iconOf(s) }));
       const dimmable = [...(u.entity ? [u.entity] : []), ...u.ids].some((id) => this._capsOf(id).bri);
+      // Time-of-day lighting: the Adaptive Lighting switch that covers this room's bulbs, if any
+      const roomBulbs = new Set(u.leaves || (u.ids.length ? u.ids : [u.entity]));
+      let adaptive = null;
+      for (const a of adaptiveSwitches) {
+        const lights = a.lights.filter((x) => roomBulbs.has(x));
+        if (!lights.length) continue;
+        // With nothing on, Auto turns on the room's group (the downlights), like the presets
+        const inGroup = r.group ? new Set(leavesOf(r.group)) : null;
+        const onLights = inGroup ? lights.filter((x) => inGroup.has(x)) : lights;
+        adaptive = { sw: a.sw, lights, onLights: onLights.length ? onLights : lights };
+        break;
+      }
       return {
         aid: r.aid,
         unit: u,
         tiles,
         scenes: roomScenes,
         presets: dimmable ? c.presets : [],
+        adaptive,
         floor: floorOf(r.aid),
       };
     };
@@ -599,7 +621,7 @@ class LightingCard extends HTMLElement {
       sections.map((s) => [s.key, s.name, s.icon, s.group, s.rooms.map((r) => [
         r.aid, r.unit.name, r.unit.entity, r.unit.ids, r.unit.icon,
         r.tiles.map((t) => [t.key, t.name, t.icon, isDead(h.states[t.entity]), t.members]),
-        r.scenes.map((x) => [x.id, x.name]), r.presets.length,
+        r.scenes.map((x) => [x.id, x.name]), r.presets.length, r.adaptive?.sw,
       ])]),
       c.title,
     ]);
@@ -823,7 +845,10 @@ class LightingCard extends HTMLElement {
   }
 
   _presetChips(r) {
-    return r.presets.map((p, i) => `<button class="chip" data-act="preset" data-room="${esc(r.aid)}" data-i="${i}"><ha-icon icon="${esc(p.icon || "mdi:lightbulb-on-outline")}"></ha-icon>${esc(p.name)}</button>`);
+    const auto = r.adaptive
+      ? [`<button class="chip" data-act="auto" data-room="${esc(r.aid)}" title="Brightness and warmth for the time of day"><ha-icon icon="mdi:theme-light-dark"></ha-icon>Auto</button>`]
+      : [];
+    return auto.concat(r.presets.map((p, i) => `<button class="chip" data-act="preset" data-room="${esc(r.aid)}" data-i="${i}"><ha-icon icon="${esc(p.icon || "mdi:lightbulb-on-outline")}"></ha-icon>${esc(p.name)}</button>`));
   }
 
   _sceneChips(r) {
@@ -913,6 +938,7 @@ class LightingCard extends HTMLElement {
       const p = r?.presets[Number(chip.dataset.i)];
       chip.classList.toggle("active", !!p && this._presetActive(r, p));
     }
+    this._paintAuto(sr);
 
     this._paintHistory();
     if (this._sheetKey) this._paintSheet();
@@ -1126,6 +1152,35 @@ class LightingCard extends HTMLElement {
       const p = r?.presets[Number(chip.dataset.i)];
       chip.classList.toggle("active", !!p && this._presetActive(r, p));
     }
+    this._paintAuto(dlg);
+  }
+
+  /** Auto is lit while Adaptive Lighting is on and in charge of every adapted light that's on. */
+  _autoActive(r) {
+    const a = r?.adaptive;
+    const sw = a && this._hass.states[a.sw];
+    if (!sw || sw.state !== "on") return false;
+    const lit = a.lights.filter((id) => this._ent(id).on);
+    const manual = new Set(sw.attributes.manual_control || []);
+    return lit.length > 0 && lit.every((id) => !manual.has(id));
+  }
+
+  _paintAuto(root) {
+    for (const chip of root.querySelectorAll("[data-act=auto]")) {
+      const r = this._model.rooms.find((x) => x.aid === chip.dataset.room);
+      chip.classList.toggle("active", this._autoActive(r));
+    }
+  }
+
+  /** Hands the room back to Adaptive Lighting: forget manual changes, then adapt (turning on if all off). */
+  _auto(r) {
+    const a = r.adaptive;
+    const lit = a.lights.filter((id) => this._ent(id).on);
+    const lights = lit.length ? lit : a.onLights;
+    const h = this._hass;
+    Promise.resolve(h.callService("adaptive_lighting", "set_manual_control", { entity_id: a.sw, lights, manual_control: false }))
+      .then(() => h.callService("adaptive_lighting", "apply", { entity_id: a.sw, lights, turn_on_lights: true, transition: 1 }))
+      .catch((err) => console.warn("lighting-card: adaptive lighting call failed", err));
   }
 
   /* ---------- actions ---------- */
@@ -1249,6 +1304,14 @@ class LightingCard extends HTMLElement {
       this._hass.callService("scene", "turn_on", { entity_id: btn.dataset.id });
       btn.classList.add("active");
       setTimeout(() => btn.classList.remove("active"), 1200);
+      return;
+    }
+    if (act === "auto") {
+      const r = m.rooms.find((x) => x.aid === btn.dataset.room);
+      if (r?.adaptive) {
+        this._auto(r);
+        btn.classList.add("active");
+      }
       return;
     }
     if (act === "preset") {
