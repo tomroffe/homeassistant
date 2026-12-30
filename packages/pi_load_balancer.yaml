@@ -1,10 +1,11 @@
-# Raspberry Pi load balancer  (v1)
+# Raspberry Pi load balancer  (v2)
 # Save as /config/packages/pi_load_balancer.yaml
 #
 # Sensors and phone alerts for the two Pis (trixy, ziggy) that serve the roffe.uk
 # sites. They come from the monitoring in the household-infra repo: each Pi keeps
 # metrics for both in VictoriaMetrics on port 8428, and one query a minute per Pi
-# fetches everything. Used by cards/pi-load-balancer-card.js.
+# fetches everything. Used by cards/pi-load-balancer-card.js and
+# cards/pi-topology-card.js.
 #
 # Needs:
 #   1. Home Assistant can reach 192.168.254.11 and .12 on TCP 8428 (pfSense rule).
@@ -31,6 +32,7 @@ rest:
         or label_set(max(node_cooling_device_cur_state{instance="trixy"}), "m", "fan")
         or label_set(max(increase(node_disk_written_bytes_total{instance="trixy"}[24h])) / 1e6, "m", "sd")
         or label_set(60 * sum(rate(haproxy_frontend_http_requests_total{instance="trixy",proxy="fe_http"}[5m])), "m", "requests")
+        or label_set(60 * sum(rate(node_ipvs_connections_total{instance="trixy"}[5m])), "m", "connections")
         or label_set(max(frr_bgp_peer_state{instance="trixy"}), "m", "bgp")
     sensor:
       - name: Trixy temperature
@@ -81,6 +83,14 @@ rest:
         unit_of_measurement: "req/min"
         state_class: measurement
         icon: mdi:web
+      # New connections pfSense sent to this Pi, before IPVS shares them out
+      - name: Trixy connections
+        unique_id: pi_lb_trixy_connections
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'connections') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'connections') | first).value[1] | float | round(1) }}"
+        unit_of_measurement: "conn/min"
+        state_class: measurement
+        icon: mdi:transit-connection-variant
     binary_sensor:
       # On = this Pi is announcing the sites to pfSense
       - name: Trixy BGP
@@ -102,6 +112,7 @@ rest:
         or label_set(max(node_cooling_device_cur_state{instance="ziggy"}), "m", "fan")
         or label_set(max(increase(node_disk_written_bytes_total{instance="ziggy"}[24h])) / 1e6, "m", "sd")
         or label_set(60 * sum(rate(haproxy_frontend_http_requests_total{instance="ziggy",proxy="fe_http"}[5m])), "m", "requests")
+        or label_set(60 * sum(rate(node_ipvs_connections_total{instance="ziggy"}[5m])), "m", "connections")
         or label_set(max(frr_bgp_peer_state{instance="ziggy"}), "m", "bgp")
     sensor:
       - name: Ziggy temperature
@@ -152,6 +163,14 @@ rest:
         unit_of_measurement: "req/min"
         state_class: measurement
         icon: mdi:web
+      # New connections pfSense sent to this Pi, before IPVS shares them out
+      - name: Ziggy connections
+        unique_id: pi_lb_ziggy_connections
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'connections') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'connections') | first).value[1] | float | round(1) }}"
+        unit_of_measurement: "conn/min"
+        state_class: measurement
+        icon: mdi:transit-connection-variant
     binary_sensor:
       # On = this Pi is announcing the sites to pfSense
       - name: Ziggy BGP
@@ -168,6 +187,16 @@ rest:
     params:
       query: >-
         label_set(max by (proxy) (haproxy_backend_status{state="UP",proxy!~"be_unknown|be_finance|be_roadtrip"}), "m", "site")
+        or label_set(max by (proxy, server) (haproxy_server_status{state="UP",proxy!~"be_unknown|be_finance|be_roadtrip"}), "m", "copy")
+        or label_set(sum by (proxy, instance) (increase(haproxy_backend_http_requests_total{proxy!~"be_unknown|be_finance|be_roadtrip"}[24h])), "m", "hits")
+        or label_set(sum by (proxy, instance) (increase(haproxy_backend_http_responses_total{code="5xx",proxy!~"be_unknown|be_finance|be_roadtrip"}[24h])) >= 0.5, "m", "errors")
+        or label_set(label_copy(min by (instance, name) (node_systemd_unit_state{state="active",name=~"(frr|haproxy|keepalived).service"}), "name", "c"), "m", "check")
+        or label_set(min by (instance) (pi_announce_wanted), "m", "check", "c", "announce")
+        or label_set(min by (instance) (pi_ipvs_sync_daemons) >= bool 2, "m", "check", "c", "sync")
+        or label_set(min by (instance) (pi_container_up), "m", "check", "c", "containers")
+        or label_set(min by (instance) (pg_up), "m", "check", "c", "postgres")
+        or label_set(min by (remote_address) (node_ipvs_backend_weight), "m", "pool")
+        or label_set(pg_replication_is_replica == 0, "m", "primary")
         or label_set(max(pg_replication_lag_seconds), "m", "lag")
         or label_set(max(pg_replication_slot_slot_is_active), "m", "replicating")
         or label_set(min(pi_backup_last_success_seconds) > 0, "m", "backup")
@@ -185,6 +214,75 @@ rest:
           {% endfor %}
           {{ (ns.out | join(' '))[:255] }}
         icon: mdi:web-check
+      # "herkules:-1 roffe-uk:11": Trixy's copy, then Ziggy's. 1 = up, 0 = down,
+      # - = that Pi does not run the site.
+      - name: Pi load balancer site copies
+        unique_id: pi_lb_site_copies
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'copy') | list | count > 0 }}"
+        value_template: >-
+          {% set copies = value_json.data.result | selectattr('metric.m', 'eq', 'copy') | list %}
+          {% set ns = namespace(out=[]) %}
+          {% for site in copies | map(attribute='metric.proxy') | unique | sort %}
+          {% set mine = copies | selectattr('metric.proxy', 'eq', site) | list %}
+          {% set t = mine | selectattr('metric.server', 'eq', 'trixy') | list %}
+          {% set z = mine | selectattr('metric.server', 'eq', 'ziggy') | list %}
+          {% set ns.out = ns.out + [site | replace('be_', '', 1) ~ ':' ~ (t[0].value[1] if t else '-') ~ (z[0].value[1] if z else '-')] %}
+          {% endfor %}
+          {{ (ns.out | join(' '))[:255] }}
+        icon: mdi:content-copy
+      # "herkules:120/148": requests in 24 h through Trixy's HAProxy, then Ziggy's
+      - name: Pi load balancer site requests
+        unique_id: pi_lb_site_requests
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'hits') | list | count > 0 }}"
+        value_template: >-
+          {% set hits = value_json.data.result | selectattr('metric.m', 'eq', 'hits') | list %}
+          {% set ns = namespace(out=[]) %}
+          {% for site in hits | map(attribute='metric.proxy') | unique | sort %}
+          {% set mine = hits | selectattr('metric.proxy', 'eq', site) | list %}
+          {% set t = mine | selectattr('metric.instance', 'eq', 'trixy') | list %}
+          {% set z = mine | selectattr('metric.instance', 'eq', 'ziggy') | list %}
+          {% set ns.out = ns.out + [site | replace('be_', '', 1) ~ ':' ~ (t[0].value[1] | float | round | int if t else 0) ~ '/' ~ (z[0].value[1] | float | round | int if z else 0)] %}
+          {% endfor %}
+          {{ (ns.out | join(' '))[:255] }}
+        icon: mdi:web
+      # "none", or "otp:0/4": server errors (5xx) in 24 h, Trixy's HAProxy then Ziggy's
+      - name: Pi load balancer site errors
+        unique_id: pi_lb_site_errors
+        availability: "{{ value_json is defined }}"
+        value_template: >-
+          {% set errors = value_json.data.result | selectattr('metric.m', 'eq', 'errors') | list %}
+          {% set ns = namespace(out=[]) %}
+          {% for site in errors | map(attribute='metric.proxy') | unique | sort %}
+          {% set mine = errors | selectattr('metric.proxy', 'eq', site) | list %}
+          {% set t = mine | selectattr('metric.instance', 'eq', 'trixy') | list %}
+          {% set z = mine | selectattr('metric.instance', 'eq', 'ziggy') | list %}
+          {% set ns.out = ns.out + [site | replace('be_', '', 1) ~ ':' ~ (t[0].value[1] | float | round | int if t else 0) ~ '/' ~ (z[0].value[1] | float | round | int if z else 0)] %}
+          {% endfor %}
+          {{ (ns.out | join(' '))[:255] or 'none' }}
+        icon: mdi:web-remove
+      # "announce:11 keepalived:10": each check on Trixy, then Ziggy. 1 = passes,
+      # 0 = fails, - = no answer. announce is anycast-lb-health's verdict; sync is
+      # IPVS connection sync; containers is every container on the Pi.
+      - name: Pi load balancer health checks
+        unique_id: pi_lb_health_checks
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'check') | list | count > 0 }}"
+        value_template: >-
+          {% set checks = value_json.data.result | selectattr('metric.m', 'eq', 'check') | list %}
+          {% set ns = namespace(out=[]) %}
+          {% for c in checks | map(attribute='metric.c') | unique | sort %}
+          {% set mine = checks | selectattr('metric.c', 'eq', c) | list %}
+          {% set t = mine | selectattr('metric.instance', 'eq', 'trixy') | list %}
+          {% set z = mine | selectattr('metric.instance', 'eq', 'ziggy') | list %}
+          {% set ns.out = ns.out + [c | replace('.service', '') ~ ':' ~ (t[0].value[1] if t else '-') ~ (z[0].value[1] if z else '-')] %}
+          {% endfor %}
+          {{ (ns.out | join(' '))[:255] }}
+        icon: mdi:heart-pulse
+      # The Pi that takes database writes. Two names mean something is wrong.
+      - name: Pi database primary
+        unique_id: pi_lb_database_primary
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'primary') | list | count > 0 }}"
+        value_template: "{{ value_json.data.result | selectattr('metric.m', 'eq', 'primary') | map(attribute='metric.instance') | unique | sort | join(' ') }}"
+        icon: mdi:database
       # "none", or "BgpDown ziggy, SiteDown herkules"
       - name: Pi load balancer alerts
         unique_id: pi_lb_alerts
@@ -221,6 +319,18 @@ rest:
         unique_id: pi_lb_replicating
         availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'replicating') | list | count > 0 }}"
         value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'replicating') | first).value[1] | float == 1 }}"
+        device_class: connectivity
+      # On = keepalived's health check passes, so IPVS may send Trixy connections
+      - name: Trixy in pool
+        unique_id: pi_lb_trixy_pool
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'pool') | selectattr('metric.remote_address', 'eq', '192.168.254.11') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'pool') | selectattr('metric.remote_address', 'eq', '192.168.254.11') | first).value[1] | float > 0 }}"
+        device_class: connectivity
+      # On = keepalived's health check passes, so IPVS may send Ziggy connections
+      - name: Ziggy in pool
+        unique_id: pi_lb_ziggy_pool
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'pool') | selectattr('metric.remote_address', 'eq', '192.168.254.12') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'pool') | selectattr('metric.remote_address', 'eq', '192.168.254.12') | first).value[1] | float > 0 }}"
         device_class: connectivity
 
 template:
