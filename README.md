@@ -598,7 +598,7 @@ of the wall switch makes Zigbee2MQTT publish `toggle` on
 
 ### `packages/pi_load_balancer.yaml` (v1)
 
-Reads the metrics the Pis already keep (VictoriaMetrics, set up by the `pi-anycast-lb`
+Reads the metrics the Pis already keep (VictoriaMetrics, set up by the `household-infra`
 repo), with one request a minute to each Pi and one for what they share.
 
 - In pfSense, allow Home Assistant (192.168.252.9) to reach 192.168.254.11 and

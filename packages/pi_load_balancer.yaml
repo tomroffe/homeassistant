@@ -2,14 +2,14 @@
 # Save as /config/packages/pi_load_balancer.yaml
 #
 # Sensors and phone alerts for the two Pis (trixy, ziggy) that serve the roffe.uk
-# sites. They come from the monitoring in the pi-anycast-lb repo: each Pi keeps
+# sites. They come from the monitoring in the household-infra repo: each Pi keeps
 # metrics for both in VictoriaMetrics on port 8428, and one query a minute per Pi
 # fetches everything. Used by cards/pi-load-balancer-card.js.
 #
 # Needs:
 #   1. Home Assistant can reach 192.168.254.11 and .12 on TCP 8428 (pfSense rule).
 #   2. In /config/secrets.yaml, the value of vault_ha_webhook_id from
-#      pi-anycast-lb, and the same value followed by -heartbeat:
+#      household-infra, and the same value followed by -heartbeat:
 #        pi_lb_webhook: "..."
 #        pi_lb_webhook_heartbeat: "...-heartbeat"
 #   3. A full restart the first time.
