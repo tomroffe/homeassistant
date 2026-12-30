@@ -51,6 +51,7 @@ MEMORY.md     background, decisions and gotchas
 | Lighting | `cards/lighting-card.js` | `/local/lighting-card.js?v=5` | `dashboards/lighting-dashboard.yaml` | Lights assigned to areas (and areas to floors) |
 | Fuel prices | `cards/fuel-prices-card.js` | `/local/fuel-prices-card.js?v=1` | `dashboards/fuel-dashboard.yaml` | Fuel Prices (HACS, `fuel_prices`) |
 | Pi load balancer | `cards/pi-load-balancer-card.js` | `/local/pi-load-balancer-card.js?v=1` | `dashboards/pi-dashboard.yaml` | `packages/pi_load_balancer.yaml` |
+| Pi topology | `cards/pi-topology-card.js` | `/local/pi-topology-card.js?v=1` | `dashboards/pi-dashboard.yaml` | `packages/pi_load_balancer.yaml` (v2) |
 
 | Package | File | What it does |
 |---|---|---|
@@ -511,6 +512,32 @@ url: http://192.168.254.11:8428/vmui/#/dashboards   # optional link to all the g
 It needs `packages/pi_load_balancer.yaml`. The sensors work in any other card too, e.g.
 `sensor.trixy_temperature`, `binary_sensor.ziggy_online`, `sensor.pi_sites_online`.
 
+### Pi topology (`custom:pi-topology-card`)
+
+A live diagram of the path to the roffe.uk sites: visitors, Cloudflare, pfSense, then
+IPVS, HAProxy, the sites and PostgreSQL on each Pi. Moving lines carry traffic now,
+plain lines are ready, dashed red lines are broken. Tap a box for its history.
+
+| Layer | Data | Health checks |
+|---|---|---|
+| pfSense | How many Pis share the service address | BGP session to each Pi |
+| Each Pi | Temperature, CPU, memory, disk, fan | |
+| IPVS | New connections a minute | keepalived, fit to announce (`anycast-lb-health`), FRR, connection sync |
+| HAProxy | Requests a minute | Service, `/healthz` as keepalived sees it, certificate (14 days or more) |
+| Sites | Requests and server errors in 24 h, per site | HAProxy's HTTP checks, containers (every container on the Pi) |
+| PostgreSQL | Main or copy | Answers, replication, last backup (36 h or less) |
+
+Cloudflare is drawn but not checked. The layout is fixed: a new Pi or layer needs a change
+to the card or its config. A new site appears by itself.
+
+```yaml
+type: custom:pi-topology-card
+# title: How traffic flows     # false hides it
+# service: 192.168.254.193
+# firewall: { name: pfSense, address: 192.168.254.1 }
+# database_sites: [herkules, mini-coaching]   # sites that use PostgreSQL
+```
+
 ## Dashboards
 
 | File | How to use it |
@@ -596,7 +623,7 @@ of the wall switch makes Zigbee2MQTT publish `toggle` on
 - Install as in [Installing a package](#installing-a-package), then reload Automations
   (no restart needed).
 
-### `packages/pi_load_balancer.yaml` (v1)
+### `packages/pi_load_balancer.yaml` (v2)
 
 Reads the metrics the Pis already keep (VictoriaMetrics, set up by the `household-infra`
 repo), with one request a minute to each Pi and one for what they share.

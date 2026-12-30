@@ -3,8 +3,8 @@
 # "Load balancer", icon mdi:server-network, URL "dashboard-pis". Open it → pencil
 # → three dots → Raw configuration editor → replace everything with this.
 #
-# Needs packages/pi_load_balancer.yaml and the resource
-# /local/pi-load-balancer-card.js?v=1.
+# Needs packages/pi_load_balancer.yaml and the resources
+# /local/pi-load-balancer-card.js?v=1 and /local/pi-topology-card.js?v=1.
 
 title: Load balancer
 views:
@@ -50,3 +50,8 @@ views:
           - type: tile
             entity: sensor.ziggy_disk
             name: Ziggy disk used
+      - type: grid
+        column_span: 2
+        cards:
+          - type: custom:pi-topology-card
+            grid_options: { columns: full }
