@@ -1,4 +1,4 @@
-# Christmas lights  (v1)
+# Christmas lights  (v2)
 # Save as /config/packages/christmas_lights.yaml
 # Requires in configuration.yaml (already there for hive_call_for_heat):
 #   homeassistant:
@@ -9,6 +9,7 @@
 #   switch.annex_christmas_star_light   - Hue smart plug UK (Zigbee2MQTT), Annex Office
 #   switch.kitchen_smart_socket         - Hue LOM009 (ZHA), Kitchen
 #   switch.library_christmas_star_light - Hue LOM009 (ZHA), Library
+#   switch.christmas_tree               - Hue LOM009 (ZHA), Living Room (added 17 Dec 2026)
 #
 # switch.christmas_lights is on while any plug is on; turning it on or off
 # switches them all. Add a plug to `entities` to include it.
@@ -22,3 +23,4 @@ switch:
       - switch.annex_christmas_star_light
       - switch.kitchen_smart_socket
       - switch.library_christmas_star_light
+      - switch.christmas_tree

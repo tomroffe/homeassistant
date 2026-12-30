@@ -29,12 +29,12 @@
 #
 # Living Room bulb positions (SVG left = Front of the house, right = Rear,
 # named as if facing the bay doors). light_1–4 are the Front zone, 5–8 the Rear:
-#   light_1 (top left)      light.front_left_downlight
+#   light_1 (top left)      light.living_room_front_left_downlight
 #   light_2 (bottom left)   light.living_room_front_forward_right_downlight
-#   light_3 (top, 2nd)      light.tv_downlight
+#   light_3 (top, 2nd)      light.living_room_front_tv_downlight
 #   light_4 (bottom, 2nd)   light.living_room_front_back_right_downlight
-#   light_5 (top, 3rd)      light.rear_front_left_downlight
-#   light_7 (bottom, 3rd)   light.rear_front_right_downlight
+#   light_5 (top, 3rd)      light.living_room_rear_front_left_downlight
+#   light_7 (bottom, 3rd)   light.living_room_rear_front_right_downlight
 #   light_6 (top right)     light.living_room_rear_back_left_downlight
 #   light_8 (bottom right)  light.living_room_rear_back_right_downlight
 # If a dot lights up in the wrong place, swap the entity ids between rules.
@@ -50,6 +50,9 @@ views:
     type: panel
     cards:
       - type: custom:floorplan-card
+        # Size the card to the viewport (minus the header) so the whole plan
+        # fits without scrolling; the SVG scales down to fit inside it.
+        full_height: true
         config:
           image:
             location: /local/floorplan/house.svg
@@ -60,7 +63,7 @@ views:
             hold_action: more-info
           rules:
             # ---------- Living Room downlights, one rule per bulb ----------
-            - entity: light.front_left_downlight
+            - entity: light.living_room_front_left_downlight
               element: living_room_light_1
               tap_action: toggle
               state_action: &light_state
@@ -75,7 +78,7 @@ views:
               element: living_room_light_2
               tap_action: toggle
               state_action: *light_state
-            - entity: light.tv_downlight
+            - entity: light.living_room_front_tv_downlight
               element: living_room_light_3
               tap_action: toggle
               state_action: *light_state
@@ -83,7 +86,7 @@ views:
               element: living_room_light_4
               tap_action: toggle
               state_action: *light_state
-            - entity: light.rear_front_left_downlight
+            - entity: light.living_room_rear_front_left_downlight
               element: living_room_light_5
               tap_action: toggle
               state_action: *light_state
@@ -91,7 +94,7 @@ views:
               element: living_room_light_6
               tap_action: toggle
               state_action: *light_state
-            - entity: light.rear_front_right_downlight
+            - entity: light.living_room_rear_front_right_downlight
               element: living_room_light_7
               tap_action: toggle
               state_action: *light_state

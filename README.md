@@ -37,7 +37,7 @@ MEMORY.md     background, decisions and gotchas
 
 | Card | File | Resource URL | Dashboard YAML | Needs |
 |---|---|---|---|---|
-| Appliance dial | `cards/appliance-dial-card.js` | `/local/appliance-dial-card.js?v=6` | (House view) | Washing machine / dryer integration |
+| Appliance dial | `cards/appliance-dial-card.js` | `/local/appliance-dial-card.js?v=7` | (Appliances view) | Washing machine / dryer integration (LocalThings) |
 | Heating dial, rooms and stats | `cards/heating-dial-card.js` | `/local/heating-dial-card.js?v=10` | `dashboards/heating-dashboard.yaml` | `packages/hive_call_for_heat.yaml`, Better Thermostat, Hive |
 | Waste collection | `cards/waste-collection-card.js` | `/local/waste-collection-card.js?v=3` | `dashboards/waste-section.yaml` | Waste Collection Schedule |
 | Motion activity | `cards/motion-activity-card.js` | `/local/motion-activity-card.js?v=3` | `dashboards/camera-cards.yaml` | UniFi Protect |
@@ -48,8 +48,9 @@ MEMORY.md     background, decisions and gotchas
 | Travel time | `cards/travel-time-card.js` | `/local/travel-time-card.js?v=1` | `dashboards/outdoor-cards.yaml` | Google Maps Travel Time, `packages/travel_time_refresh.yaml` |
 | Energy usage | `cards/energy-usage-card.js` | `/local/energy-usage-card.js?v=1` | `dashboards/energy-card.yaml` | Energy sensors with long-term statistics |
 | Dehumidifier | `cards/dehumidifier-card.js` | `/local/dehumidifier-card.js?v=2` | `dashboards/dehumidifier-card.yaml` | A `humidifier.*` entity (Tuya Arete Two here) |
-| Lighting | `cards/lighting-card.js` | `/local/lighting-card.js?v=2` | `dashboards/lighting-dashboard.yaml` | Lights assigned to areas (and areas to floors) |
+| Lighting | `cards/lighting-card.js` | `/local/lighting-card.js?v=5` | `dashboards/lighting-dashboard.yaml` | Lights assigned to areas (and areas to floors) |
 | Fuel prices | `cards/fuel-prices-card.js` | `/local/fuel-prices-card.js?v=1` | `dashboards/fuel-dashboard.yaml` | Fuel Prices (HACS, `fuel_prices`) |
+| Pi load balancer | `cards/pi-load-balancer-card.js` | `/local/pi-load-balancer-card.js?v=1` | `dashboards/pi-dashboard.yaml` | `packages/pi_load_balancer.yaml` |
 
 | Package | File | What it does |
 |---|---|---|
@@ -57,11 +58,14 @@ MEMORY.md     background, decisions and gotchas
 | Travel time refresh | `packages/travel_time_refresh.yaml` | Refreshes the travel sensors every 15 min, 06:00–20:00, to stay in Google's free tier |
 | Annex climate | `packages/annex_climate.yaml` | Annex average temperature and humidity (office + bedroom sensors) for the Annex climate overview card |
 | Driveway floodlight | `packages/driveway_floodlight.yaml` | Driveway floodlight on with motion after dark, off a few minutes after motion clears (Zigbee2MQTT) |
-| Christmas lights | `packages/christmas_lights.yaml` | `switch.christmas_lights`: one switch for the Annex, Kitchen and Library smart plugs with Christmas lights in |
+| Christmas lights | `packages/christmas_lights.yaml` | `switch.christmas_lights`: one switch for the Annex, Kitchen, Library and Living Room (tree) smart plugs with Christmas lights in |
 | Standing lamp | `packages/standing_lamp.yaml` | `light.standing_lamp`: the Kitchen standing lamp's three Hue bulbs as one light |
-| Living Room downlights | `packages/living_room_downlights.yaml` | `light.living_room_front_downlights` (Front + TV), `light.living_room_rear_downlights` (Rear), and `light.living_room_downlights` for both |
-| Living Room switch | `packages/living_room_switch.yaml` | IKEA Remote Control N2: On/Off ×1 Front, ×2 Rear, ×3 both; Left/Right cycle Relax, Read, Bright, Night; hold On/Off to dim, Left/Right for warmer/cooler |
+| Living Room downlights | `packages/living_room_downlights.yaml` | `light.living_room_front_downlights` (Front + TV), `light.living_room_rear_downlights` (Rear), and `light.living_room_downlights` for both. Bulbs are `light.living_room_<half>_<spot>_downlight` |
+| Living Room switch | `packages/living_room_switch.yaml` | IKEA Remote Control N2: On = all downlights on at the time-of-day level, Off = everything off (downlights, floor lamp, Christmas tree), both instant; Left/Right cycle Auto, Relax, Read, Bright, Night; hold On/Off to dim, Left/Right for warmer/cooler |
+| Living Room adaptive lighting | `packages/living_room_adaptive_lighting.yaml` | Time-of-day brightness and warmth for the Living Room (Adaptive Lighting integration, set up in the UI; the file lists its settings): 100 % / 4000 K by day, warmer from 16:00 and dimmer from 17:00 in winter, night mode 5 % / 2200 K from 22:00 to 06:00 |
+| Living Room wall switch | `packages/living_room_wall_switch.yaml` | Two-gang Sonoff MINI-ZB2GS in detach relay mode: every flip of rocker 1 toggles Front, rocker 2 toggles Rear |
 | Annex garden light switch | `packages/annex_garden_light_switch.yaml` | The Annex garden wall switch (Sonoff ZBMINIR2 in detach relay mode) toggles the Hue bulb `light.annex_garden_light` |
+| Pi load balancer | `packages/pi_load_balancer.yaml` | Sensors and phone alerts for the two Raspberry Pis that serve the roffe.uk sites |
 
 ## Requirements
 
@@ -119,18 +123,32 @@ A thermostat-style dial for the washing machine and tumble dryer: cycle progress
 the arc, phase and time left in the middle, and start / pause / stop buttons.
 Optional control tiles and an energy graph. Every other card copies its look.
 
+The buttons press `start_entity` / `stop_entity` / `pause_entity` (button
+entities, as LocalThings has). Without those they pick the matching option on
+`state_entity` when that is a select (the older SmartThings style).
+
 ```yaml
 type: custom:appliance-dial-card
 name: Washing Machine
-state_entity: select.washing_machine              # required: operating state select
-completion_entity: sensor.washing_machine_completion_time
-# select_entity: select.washing_machine_programme  # optional bottom pill
+state_entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_machine_state            # required: idle / active / pause
+job_entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_progress                   # phase shown while running
+completion_entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_estimated_finish    # timestamp
+progress_entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_progress_percent      # % for the arc
+start_entity: button.kitchen_samsung_washer_da_wm_tp2_20_common_start
+stop_entity: button.kitchen_samsung_washer_da_wm_tp2_20_common_stop
+pause_entity: button.kitchen_samsung_washer_da_wm_tp2_20_common_pause
+remote_entity: binary_sensor.kitchen_samsung_washer_da_wm_tp2_20_common_smart_control    # Start disabled while off
+select_entity: select.kitchen_samsung_washer_da_wm_tp2_20_common_cycle                   # bottom pill: the programme
 # controls:                                        # optional tiles: switches, selects, numbers, sensors
-#   - switch.washing_machine_child_lock
+#   - switch.kitchen_samsung_washer_da_wm_tp2_20_common_bubble_soak
 # graph:                                           # optional energy chart
-#   entity: sensor.washing_machine_energy
+#   entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_energy
 #   period: day                                    # hour, day, week or month
 ```
+
+The LocalThings cycle select stores a hex course code (`1c`); the frontend shows
+its name ("Eco 40-60") from the integration's per-board course table, and the
+card displays it the same way.
 
 ### Heating (`custom:heating-dial-card`, `custom:heating-rooms-card`, `custom:heating-stats-card`)
 
@@ -327,9 +345,9 @@ as the energy dashboard does.
 ```yaml
 type: custom:energy-usage-card
 entities:
-  - entity: sensor.washing_machine_energy
+  - entity: sensor.kitchen_samsung_washer_da_wm_tp2_20_common_energy
     name: Washing Machine
-  - entity: sensor.tumble_dryer_energy
+  - entity: sensor.kitchen_samsung_dryer_da_wm_tp1_21_common_energy
     name: Tumble Dryer
 # price: 0.245                    # £/kWh, or a rate sensor
 # off_peak: ["00:30", "07:30"]
@@ -374,15 +392,23 @@ has its own **Off** button, and the Outside section shows the next sunset or sun
 Each room panel has:
 
 - **A header tile for the room.** It controls the room's Hue room or HA light group
-  if there is one, otherwise all of the room's lights. It shows "2 of 3 on" and the
-  brightness.
-- **Today's on-time**: a strip showing when any light in the room was on, and the
-  total.
-- **Scene and preset chips.** Hue scenes for the room come first, then Relax, Read,
-  Bright and Night. Presets set each bulb's white to the nearest temperature it
-  supports. The chip lights up when the room already matches the preset.
-- **A tile per light**, tinted with the bulb's real colour and filled to its
-  brightness.
+  if there is one (when there are several, the one that contains the others, e.g.
+  all downlights over Front / Rear), otherwise all of the room's lights. It shows
+  "2 of 3 on" and the brightness, and reads as on while anything in the room is.
+  Turning it **off** turns off everything in the room, lamps and plugs included;
+  turning it on turns on the group.
+- **Preset chips**: Relax, Read, Bright and Night. They change the lights that are
+  on, or the whole room if none are, and never switch plugs. Presets set each bulb's
+  white to the nearest temperature it supports. The chip lights up when the lights
+  that are on match it. Rooms whose bulbs are in an Adaptive Lighting switch also
+  get **Auto**: lit while the time of day is in charge, and tapping it hands the
+  lights back to it (the switch needs `include_config_in_attributes: true`;
+  `adaptive: false` hides the chip). Rooms with Hue scenes get a **Scenes · N** chip that opens
+  the sheet with them.
+- **A tile per light or group**, tinted with the bulb's real colour and filled to its
+  brightness. Groups come first.
+- **Today's on-time**: a labelled strip showing when any light in the room was on,
+  and the total.
 
 On a tile or the room header:
 
@@ -391,7 +417,11 @@ On a tile or the room header:
 - **Tap anywhere else** to open the control sheet. It shows brightness, white
   temperature across that bulb's own Kelvin range, a colour wheel and swatches,
   effects and today's on-time, with only the controls the bulb supports. A room's
-  sheet also lists its lights.
+  sheet also lists its lights, and a group's sheet lists its own bulbs (even ones
+  hidden from the grid with `hide`).
+
+Counts are of bulbs and plugs, so a group shown next to its own bulbs, or a plug
+that is also in a group of plugs, counts once.
 
 Unavailable lights are dimmed with an orange dot and sorted last. Tapping one opens
 Home Assistant's more-info dialog.
@@ -405,7 +435,7 @@ type: custom:lighting-card
 # areas: [library]                 # one room (no summary or floor header)
 # floors: [ground_floor, outside]  # some floors; also accepts outside and other
 # include: [switch.reading_lamp_plug]
-# exclude: [light.hue_smart_plug_1]
+# exclude: [light.hue_smart_plug_1, scene.living_room_*]   # * matches anything
 # entities:                        # per light: name, icon, area, hide
 #   switch.reading_lamp_plug: { area: library, icon: mdi:floor-lamp }
 # presets: false                   # or a list of { name, icon, brightness, kelvin | hs_color }
@@ -462,6 +492,25 @@ history_days: 10
 # title: false            # hide the title
 ```
 
+### Pi load balancer (`custom:pi-load-balancer-card`)
+
+The two Raspberry Pis (Trixy and Ziggy) that serve the roffe.uk sites. A status line
+in plain English, a red banner per alert, a tile per Pi (temperature, CPU, memory,
+requests, fan, and whether it is taking traffic), a chip per site, then the database
+copy, last backup and certificate. The graph has a line per Pi for temperature,
+requests, CPU or memory.
+
+```yaml
+type: custom:pi-load-balancer-card
+url: http://192.168.254.11:8428/vmui/#/dashboards   # optional link to all the graphs
+# title: Load balancer     # false hides it
+# hours: 24
+# ranges: [6, 24, 72]
+```
+
+It needs `packages/pi_load_balancer.yaml`. The sensors work in any other card too, e.g.
+`sensor.trixy_temperature`, `binary_sensor.ziggy_online`, `sensor.pi_sites_online`.
+
 ## Dashboards
 
 | File | How to use it |
@@ -470,6 +519,7 @@ history_days: 10
 | `dashboards/lighting-dashboard.yaml` | Create a dashboard (e.g. URL `dashboard-lighting`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. Three panel tabs, each the lighting card filtered: **House** (Ground and First floor, plus lights with no area), **Annex** (the Annex floor, plus the Christmas star plug) and **Outside** (Front door, Front garden, Alleyway, Driveway, Garden). |
 | `dashboards/fuel-dashboard.yaml` | Create a dashboard (title Fuel, icon `mdi:gas-station`, URL `dashboard-fuel`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. One panel view with the fuel prices card. |
 | `dashboards/floorplan-dashboard.yaml` | Copy `floorplan/house.svg` and `floorplan/house.css` to `/config/www/floorplan/`, then create a dashboard (title Floorplan, icon `mdi:floor-plan`, URL `dashboard-floorplan`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. Needs **ha-floorplan** (HACS). One panel view with the ground floor plan: tap a downlight, the Front/Rear zone or the wall switch to toggle (hold for more-info); live temperature and humidity; camera cones pulse on motion; the doorbell chime pulses on a ring; the Hive chip is orange while the boiler fires; a room's floor warms while it calls for heat. The rules only set `data-*` attributes; how each state looks is in `house.css`. |
+| `dashboards/pi-dashboard.yaml` | Create a dashboard (title Load balancer, icon `mdi:server-network`, URL `dashboard-pis`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. |
 | `dashboards/dehumidifier-card.yaml` | One **Manual** card. The heating dashboard also includes it, under Boiler and in its Dehumidifier view. |
 | `dashboards/heating-dashboard.yaml` | Create a dashboard (URL must contain a hyphen, e.g. `dashboard-heating`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. |
 | `dashboards/outdoor-cards.yaml` | Four cards separated by `---` (weather, outdoor sensors, air quality, travel). Paste each one as a **Manual** card. |
@@ -545,6 +595,20 @@ of the wall switch makes Zigbee2MQTT publish `toggle` on
 - If the relay is off, the bulb has no power. A flip then turns the relay back on.
 - Install as in [Installing a package](#installing-a-package), then reload Automations
   (no restart needed).
+
+### `packages/pi_load_balancer.yaml` (v1)
+
+Reads the metrics the Pis already keep (VictoriaMetrics, set up by the `household-infra`
+repo), with one request a minute to each Pi and one for what they share.
+
+- In pfSense, allow Home Assistant (192.168.252.9) to reach 192.168.254.11 and
+  192.168.254.12 on TCP 8428.
+- Add `pi_lb_webhook` and `pi_lb_webhook_heartbeat` to `/config/secrets.yaml` first; the
+  file's header says what they are. Without them Home Assistant rejects the package.
+- Alerts arrive on the phone, and "Resolved" replaces them when they clear. If the Pis
+  go silent for 15 minutes, that raises an alert too.
+- When Trixy is down, the shared sensors switch to Ziggy within a minute or two.
+- Install as in [Installing a package](#installing-a-package); a full restart is needed.
 
 ## Updating
 

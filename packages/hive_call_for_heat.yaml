@@ -104,7 +104,7 @@ template:
       - name: "Heat demand"
         unique_id: heat_demand_any_room
         # No delay_off: the off delay is timer.heating_boiler_off, so it can be shown.
-        delay_on: "00:02:00"
+        delay_on: "00:00:15"
         state: >
           {% set rooms = integration_entities('better_thermostat') | select('match', 'climate\.') | list %}
           {% set ns = namespace(n=0) %}
@@ -142,7 +142,7 @@ automation:
       on_temp: 25 # high enough that Hive always fires the boiler
       off_temp: 12 # setback / frost protection if HA stops
       off_timer: timer.heating_boiler_off
-      off_delay: "00:02:00"
+      off_delay: "00:00:15"
     triggers:
       - trigger: event
         event_type: timer.finished

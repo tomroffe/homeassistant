@@ -1,5 +1,5 @@
 /**
- * lighting-card  (v2)
+ * lighting-card  (v4)
  * A Home Assistant Lovelace card for every light in the house, in the same
  * style as appliance-dial-card.
  *
@@ -7,20 +7,28 @@
  * - One section per floor (in floor registry order), then Outside, then
  *   Other areas / Other lights. Each floor has its own "Off" button.
  * - One panel per area. Its header tile is the room control: a Hue room or
- *   HA light group in the area if there is one, otherwise all the area's lights.
- *   Below it: today's on-time strip, quick presets and scenes, and a tile for
- *   each light.
+ *   HA light group in the area if there is one (the one containing the others
+ *   when there are several), otherwise all the area's lights. Turning the
+ *   header off turns off everything in the room, lamps and plugs included.
+ *   Below it: quick presets (and a Scenes chip), a tile for each light or
+ *   group, and today's on-time strip.
+ * - v4: rooms whose bulbs are in an Adaptive Lighting switch get an "Auto"
+ *   chip. It is lit while the time of day is in charge of every adapted light
+ *   that's on; tapping it clears manual control and re-adapts (turning the
+ *   room group on if everything is off). Needs include_config_in_attributes.
  * - Tiles show the bulb's real colour and brightness. Tap the icon to toggle,
  *   drag sideways to dim, tap anywhere else for the control sheet
  *   (brightness, white temperature over the bulb's own Kelvin range, colour
- *   wheel and swatches, effects, today's history, and member lights).
+ *   wheel and swatches, effects, presets, scenes, today's history, and member
+ *   lights: a room's tiles, or a group's own bulbs).
+ * - Counts are of bulbs, so a group and its bulbs are never counted twice.
  * - Unavailable lights are dimmed with a warning dot and sorted last.
  *
  * Everything is found from the entity, device, area and floor registries, so
  * no options are required. See README.md for the options.
  *
  * Install: copy to /config/www/lighting-card.js and add the resource
- * /local/lighting-card.js?v=2 (type: JavaScript module).
+ * /local/lighting-card.js?v=5 (type: JavaScript module).
  */
 
 const AMBER = "var(--amber-color, #ffc107)";
@@ -55,6 +63,16 @@ const isDead = (st) => !st || ["unavailable", "unknown"].includes(st.state);
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
 const dom = (id) => id.split(".")[0];
+/** Test for a list of entity IDs, where `*` matches anything (`scene.living_room_*`). */
+const matcher = (list) => {
+  const exact = new Set();
+  const res = [];
+  for (const p of list || []) {
+    if (!String(p).includes("*")) exact.add(p);
+    else res.push(new RegExp(`^${String(p).split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`));
+  }
+  return (id) => exact.has(id) || res.some((r) => r.test(id));
+};
 const rgbCss = (rgb) => `rgb(${rgb.map((x) => Math.round(x)).join(", ")})`;
 
 /** Approximate sRGB of a black body at k kelvin (Tanner Helland). */
@@ -213,9 +231,9 @@ const STYLE = `
   .htot { flex: none; min-width: 52px; text-align: right; font-size: 12px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
   /* Preset and scene chips */
-  .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -2px; padding: 0 2px; }
-  .chips::-webkit-scrollbar { display: none; }
-  .chips.wrap { flex-wrap: wrap; overflow: visible; }
+  /* Wrap rather than scroll: a hidden sideways scroll can't be reached with a mouse wheel */
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .hlbl { flex: none; font-size: 12px; color: var(--secondary-text-color); }
   .chip {
     flex: none; gap: 6px; padding: 6px 12px 6px 9px; border-radius: 16px; font-size: 13px; white-space: nowrap;
     background: var(--panel); transition: background 0.2s;
@@ -360,11 +378,11 @@ class LightingCard extends HTMLElement {
     const areas = h.areas || {};
     const floors = h.floors || {};
     const over = c.entities || {};
-    const excl = new Set(c.exclude || []);
+    const excl = matcher(c.exclude);
 
     let ids = Object.keys(h.states).filter((id) => dom(id) === "light");
     for (const id of c.include || []) if (h.states[id] && !ids.includes(id)) ids.push(id);
-    ids = ids.filter((id) => !excl.has(id) && !reg[id]?.hidden && !over[id]?.hide);
+    ids = ids.filter((id) => !excl(id) && !reg[id]?.hidden && !over[id]?.hide);
 
     const areaOf = (id) => {
       const a = over[id]?.area ?? reg[id]?.area_id ?? devs[reg[id]?.device_id]?.area_id ?? null;
@@ -373,8 +391,8 @@ class LightingCard extends HTMLElement {
     const floorOf = (aid) => (aid ? areas[aid]?.floor_id || null : null);
     const fname = (id) => h.states[id]?.attributes.friendly_name || id;
     const isGroup = (id) => {
-      const a = h.states[id].attributes;
-      return dom(id) === "light" && (a.is_hue_group === true || Array.isArray(a.entity_id));
+      const a = h.states[id]?.attributes;
+      return !!a && dom(id) === "light" && (a.is_hue_group === true || Array.isArray(a.entity_id));
     };
     const plain = ids.filter((id) => !isGroup(id));
     const groups = ids.filter(isGroup);
@@ -384,6 +402,23 @@ class LightingCard extends HTMLElement {
       if (Array.isArray(a.entity_id)) return a.entity_id.filter((x) => h.states[x]);
       if (Array.isArray(a.lights)) return a.lights.map((n) => byName.get(n)).filter(Boolean);
       return [];
+    };
+    // Everything a group reaches through nested groups, and just the bulbs among them
+    const deepOf = (gid, seen = new Set()) => {
+      for (const m of membersOf(gid)) {
+        if (seen.has(m) || m === gid) continue;
+        seen.add(m);
+        if (isGroup(m)) deepOf(m, seen);
+      }
+      return seen;
+    };
+    const leavesOf = (gid) => [...deepOf(gid)].filter((x) => !isGroup(x));
+    /** a covers b: b is one of a's (nested) members, or b's bulbs are a strict subset of a's. */
+    const covers = (a, b) => {
+      if (deepOf(a).has(b)) return true;
+      const la = new Set(leavesOf(a));
+      const lb = leavesOf(b);
+      return lb.length > 0 && la.size > lb.length && lb.every((x) => la.has(x));
     };
 
     // Rooms: one per area that has lights
@@ -412,10 +447,12 @@ class LightingCard extends HTMLElement {
         if (!r.group) {
           r.group = gid;
         } else {
-          // Two groups in one area: the Hue room, or the one named after the area, is the room control
+          // Two groups in one area: the one that contains the other is the room control (all
+          // downlights over Front / Rear); otherwise the Hue room, or the one named after the area
           const score = (g) =>
             (h.states[g].attributes.hue_type === "room" ? 2 : 0) + (lc(fname(g)) === lc(areas[aid].name) ? 1 : 0);
-          if (score(gid) > score(r.group)) {
+          const better = covers(gid, r.group) || (!covers(r.group, gid) && score(gid) > score(r.group));
+          if (better) {
             r.tiles.push(r.group);
             r.group = gid;
           } else {
@@ -432,8 +469,13 @@ class LightingCard extends HTMLElement {
       else other.push(gid);
     }
 
+    // Adaptive Lighting switches (they need include_config_in_attributes) and the bulbs each one adapts
+    const adaptiveSwitches = c.adaptive === false ? [] : Object.keys(h.states)
+      .filter((id) => dom(id) === "switch" && Array.isArray(h.states[id].attributes.configuration?.lights) && Array.isArray(h.states[id].attributes.manual_control))
+      .map((id) => ({ sw: id, lights: h.states[id].attributes.configuration.lights }));
+
     // Scenes by area or by Hue group name
-    const scenes = c.scenes === false ? [] : Object.keys(h.states).filter((id) => dom(id) === "scene" && !reg[id]?.hidden && !excl.has(id));
+    const scenes =c.scenes === false ? [] : Object.keys(h.states).filter((id) => dom(id) === "scene" && !reg[id]?.hidden && !excl(id));
 
     const units = new Map();
     const unavailableLast = (list) =>
@@ -447,22 +489,39 @@ class LightingCard extends HTMLElement {
     };
     const lightUnit = (id, prefix) => {
       const u = { key: id, entity: id, ids: [id], name: shortName(id, prefix), icon: iconOf(id), kind: isGroup(id) ? "group" : dom(id) };
+      // A switch group (all the Christmas plugs) counts its plugs too, so they aren't counted twice
+      if (u.kind === "group" || Array.isArray(h.states[id]?.attributes.entity_id)) {
+        // Its bulbs count as its lights, and its sheet lists its members (even ones hidden from the grid)
+        u.leaves = leavesOf(id);
+        u.members = membersOf(id);
+        units.set(u.key, u);
+        for (const m of u.members) if (!units.has(m)) lightUnit(m, prefix);
+      }
       units.set(u.key, u);
       return u;
     };
 
     const buildRoom = (r) => {
       const area = areas[r.aid];
-      const tiles = unavailableLast(r.tiles).map((id) => lightUnit(id, area.name));
+      // Groups (Front / Rear, a lamp's bulbs) first, by name; then single lights; unavailable last
+      const byFname = (a, b) => fname(a).localeCompare(fname(b));
+      const ordered = [...r.tiles.filter(isGroup).sort(byFname), ...r.tiles.filter((x) => !isGroup(x))];
+      const tiles = unavailableLast(ordered).map((id) => lightUnit(id, area.name));
       const key = `room:${r.aid}`;
       let u;
       if (!r.group && tiles.length === 1) {
         // One light and no group: the header tile controls it directly
         const t = tiles[0];
-        u = { key, entity: t.entity, ids: [t.entity], name: area.name, icon: t.icon, kind: "room", lightName: t.name };
+        u = { key, entity: t.entity, ids: [t.entity], name: area.name, icon: t.icon, kind: "room", lightName: t.name, leaves: t.leaves };
         tiles.length = 0;
       } else {
         u = { key, entity: r.group, ids: r.tiles.slice(), name: area.name, icon: area.icon || null, kind: "room" };
+        // Bulbs, not tiles, are what get counted, so a group and its own bulbs aren't counted twice
+        const leaves = [...new Set(tiles.flatMap((t) => t.leaves || [t.entity]))];
+        if (leaves.length) u.leaves = leaves;
+        // Turning the room off also covers what its group doesn't (a floor lamp, a plug)
+        const inGroup = r.group ? deepOf(r.group) : new Set();
+        u.extra = r.tiles.filter((x) => !inGroup.has(x));
       }
       units.set(key, u);
       const gname = r.group ? lc(fname(r.group)) : null;
@@ -474,12 +533,25 @@ class LightingCard extends HTMLElement {
         })
         .map((s) => ({ id: s, name: shortName(s, h.states[s].attributes.group_name || area.name), icon: iconOf(s) }));
       const dimmable = [...(u.entity ? [u.entity] : []), ...u.ids].some((id) => this._capsOf(id).bri);
+      // Time-of-day lighting: the Adaptive Lighting switch that covers this room's bulbs, if any
+      const roomBulbs = new Set(u.leaves || (u.ids.length ? u.ids : [u.entity]));
+      let adaptive = null;
+      for (const a of adaptiveSwitches) {
+        const lights = a.lights.filter((x) => roomBulbs.has(x));
+        if (!lights.length) continue;
+        // With nothing on, Auto turns on the room's group (the downlights), like the presets
+        const inGroup = r.group ? new Set(leavesOf(r.group)) : null;
+        const onLights = inGroup ? lights.filter((x) => inGroup.has(x)) : lights;
+        adaptive = { sw: a.sw, lights, onLights: onLights.length ? onLights : lights };
+        break;
+      }
       return {
         aid: r.aid,
         unit: u,
         tiles,
         scenes: roomScenes,
         presets: dimmable ? c.presets : [],
+        adaptive,
         floor: floorOf(r.aid),
       };
     };
@@ -523,6 +595,7 @@ class LightingCard extends HTMLElement {
     if (other.length && !c.areas && want("other")) {
       const tiles = unavailableLast(other).map((id) => lightUnit(id));
       const u = { key: "room:_other", entity: null, ids: other.slice(), name: "Other lights", icon: "mdi:lightbulb-multiple-outline", kind: "room" };
+      u.leaves = [...new Set(tiles.flatMap((t) => t.leaves || [t.entity]))];
       units.set(u.key, u);
       const r = { aid: "_other", unit: u, tiles, scenes: [], presets: [], floor: null };
       if (sections.length && sections[sections.length - 1].key === "other") {
@@ -535,10 +608,11 @@ class LightingCard extends HTMLElement {
     }
 
     const allRooms = sections.flatMap((s) => s.rooms);
-    // What counts as "a light": every tile, plus room groups that have no tiles of their own
+    // What counts as "a light": every bulb (a group tile counts its bulbs), plus room groups with no tiles
     const countIds = [];
     for (const r of allRooms) {
-      if (r.unit.ids.length) countIds.push(...r.unit.ids);
+      if (r.unit.leaves?.length) countIds.push(...r.unit.leaves);
+      else if (r.unit.ids.length) countIds.push(...r.unit.ids);
       else if (r.unit.entity) countIds.push(r.unit.entity);
     }
     const allIds = [...new Set(sections.flatMap((s) => s.ids))];
@@ -546,13 +620,13 @@ class LightingCard extends HTMLElement {
     const key = JSON.stringify([
       sections.map((s) => [s.key, s.name, s.icon, s.group, s.rooms.map((r) => [
         r.aid, r.unit.name, r.unit.entity, r.unit.ids, r.unit.icon,
-        r.tiles.map((t) => [t.key, t.name, t.icon, isDead(h.states[t.entity])]),
-        r.scenes.map((x) => [x.id, x.name]), r.presets.length,
+        r.tiles.map((t) => [t.key, t.name, t.icon, isDead(h.states[t.entity]), t.members]),
+        r.scenes.map((x) => [x.id, x.name]), r.presets.length, r.adaptive?.sw,
       ])]),
       c.title,
     ]);
     return {
-      key, sections, units, countIds, allIds, roomCount: allRooms.length, rooms: allRooms,
+      key, sections, units, countIds: [...new Set(countIds)], allIds, roomCount: allRooms.length, rooms: allRooms,
       showSummary: c.show_summary ?? !(c.areas && c.areas.length === 1),
       singleRoom: allRooms.length === 1 && !!c.areas,
     };
@@ -649,18 +723,24 @@ class LightingCard extends HTMLElement {
 
   /** Display state of a tile, room or floor control. */
   _val(u) {
-    const members = u.ids.map((id) => this._ent(id));
+    const members = (u.leaves || u.ids).map((id) => this._ent(id));
     const live = members.filter((m) => !m.dead);
     const lit = live.filter((m) => m.on);
+    const avg = lit.filter((m) => m.bri != null);
+    const avgBri = avg.length ? Math.round(avg.reduce((s, m) => s + m.bri, 0) / avg.length) : null;
     let v;
     if (u.entity && !(isDead(this._hass.states[u.entity]) && live.length)) {
       v = { ...this._ent(u.entity) };
+      // A room is lit while anything in it is (a floor lamp, a plug), even with its group off
+      // (not while the room's own Off is still on its way, or it would flash back on)
+      if (u.kind === "room" && !v.on && !v.dead && lit.length && !this._pend[u.entity]) {
+        Object.assign(v, { on: true, bri: avgBri, k: null, hs: null, rgb: lit.find((m) => m.rgb)?.rgb || null, effect: null });
+      }
     } else {
-      const avg = lit.filter((m) => m.bri != null);
       v = {
         dead: !live.length,
         on: lit.length > 0,
-        bri: avg.length ? Math.round(avg.reduce((s, m) => s + m.bri, 0) / avg.length) : null,
+        bri: avgBri,
         k: lit.length === 1 ? lit[0].k : null,
         hs: lit.length === 1 ? lit[0].hs : null,
         rgb: lit.find((m) => m.rgb)?.rgb || null,
@@ -716,7 +796,7 @@ class LightingCard extends HTMLElement {
     } else {
       s = this._lightText(v);
     }
-    const dead = u.ids.length - v.n;
+    const dead = (u.leaves || u.ids).length - v.n;
     if (dead) s += ` · ${dead} unavailable`;
     return s;
   }
@@ -748,22 +828,31 @@ class LightingCard extends HTMLElement {
 
   _roomHtml(r) {
     const c = this._config;
-    const chips = this._chips(r);
+    // The same presets in every room; the room's own scenes sit behind one chip that opens the sheet
+    const chips = [
+      ...this._presetChips(r),
+      ...(r.scenes.length
+        ? [`<button class="chip scene" data-act="sheet" data-for="${esc(r.unit.key)}"><ha-icon icon="mdi:palette-outline"></ha-icon>Scenes · ${r.scenes.length}</button>`]
+        : []),
+    ];
     return `
       <div class="room">
         ${this._tileHtml(r.unit, true)}
-        ${c.history ? `<div class="hrow"><div class="strip" data-strip="${esc(r.unit.key)}"></div><span class="htot" data-tot="${esc(r.unit.key)}"></span></div>` : ""}
         ${chips.length ? `<div class="chips">${chips.join("")}</div>` : ""}
         ${r.tiles.length ? `<div class="tiles">${r.tiles.map((t) => this._tileHtml(t)).join("")}</div>` : ""}
+        ${c.history ? `<div class="hrow"><span class="hlbl">${c.history_hours ? `${esc(c.history_hours)} h` : "Today"}</span><div class="strip" data-strip="${esc(r.unit.key)}"></div><span class="htot" data-tot="${esc(r.unit.key)}"></span></div>` : ""}
       </div>`;
   }
 
-  /** Scenes first (they're the room's own), then the quick presets. */
-  _chips(r) {
-    return [
-      ...r.scenes.map((s) => `<button class="chip scene" data-act="scene" data-id="${esc(s.id)}"><ha-icon icon="${esc(s.icon || "mdi:palette-outline")}"></ha-icon>${esc(s.name)}</button>`),
-      ...r.presets.map((p, i) => `<button class="chip" data-act="preset" data-room="${esc(r.aid)}" data-i="${i}"><ha-icon icon="${esc(p.icon || "mdi:lightbulb-on-outline")}"></ha-icon>${esc(p.name)}</button>`),
-    ];
+  _presetChips(r) {
+    const auto = r.adaptive
+      ? [`<button class="chip" data-act="auto" data-room="${esc(r.aid)}" title="Brightness and warmth for the time of day"><ha-icon icon="mdi:theme-light-dark"></ha-icon>Auto</button>`]
+      : [];
+    return auto.concat(r.presets.map((p, i) => `<button class="chip" data-act="preset" data-room="${esc(r.aid)}" data-i="${i}"><ha-icon icon="${esc(p.icon || "mdi:lightbulb-on-outline")}"></ha-icon>${esc(p.name)}</button>`));
+  }
+
+  _sceneChips(r) {
+    return r.scenes.map((s) => `<button class="chip scene" data-act="scene" data-id="${esc(s.id)}"><ha-icon icon="${esc(s.icon || "mdi:palette-outline")}"></ha-icon>${esc(s.name)}</button>`);
   }
 
   _render() {
@@ -814,7 +903,8 @@ class LightingCard extends HTMLElement {
     const sum = sr.querySelector(".summary");
     if (sum) {
       const dead = m.countIds.filter((id) => this._ent(id).dead).length;
-      const on = m.rooms.reduce((n, r) => n + this._litCount(r.unit), 0);
+      // Unique bulbs and plugs, so one shown in two places (a plug and the group of all plugs) counts once
+      const on = this._onIds(m.countIds).length;
       const roomsLit = m.rooms.filter((r) => this._val(r.unit).on).length;
       sum.classList.toggle("lit", on > 0);
       this._setText(
@@ -848,6 +938,7 @@ class LightingCard extends HTMLElement {
       const p = r?.presets[Number(chip.dataset.i)];
       chip.classList.toggle("active", !!p && this._presetActive(r, p));
     }
+    this._paintAuto(sr);
 
     this._paintHistory();
     if (this._sheetKey) this._paintSheet();
@@ -898,13 +989,18 @@ class LightingCard extends HTMLElement {
     return ids.filter((id) => this._ent(id).on);
   }
 
+  /** Lights the room has on now, or (with none on) the whole room, like the Living Room remote. Never plugs. */
   _presetTargets(r) {
-    const live = r.unit.ids.filter((id) => !isDead(this._hass.states[id]));
-    return live.length ? live : this._targets(r.unit);
+    const st = this._hass.states;
+    const lights = r.unit.ids.filter((id) => dom(id) === "light" && !isDead(st[id]));
+    const lit = lights.filter((id) => this._ent(id).on);
+    if (lit.length) return lit;
+    const t = this._targets(r.unit).filter((id) => dom(id) === "light");
+    return t.length ? t : lights;
   }
 
   _presetActive(r, p) {
-    const ids = this._presetTargets(r);
+    const ids = r.unit.ids.filter((id) => dom(id) === "light" && this._ent(id).on);
     if (!ids.length) return false;
     return ids.every((id) => {
       const v = this._ent(id);
@@ -954,7 +1050,8 @@ class LightingCard extends HTMLElement {
     this._sheetCaps = this._sheetCapsKey(u);
     const c = this._config;
     const room = this._model.rooms.find((r) => r.unit.key === u.key);
-    const members = room ? room.tiles : [];
+    // A room lists its tiles; a group (Front / Rear downlights) lists its own bulbs
+    const members = room ? room.tiles : (u.members || []).map((id) => this._model.units.get(id)).filter(Boolean);
     const grad = [0, 0.25, 0.5, 0.75, 1].map((f) => `${rgbCss(kelvinToRgb(caps.minK + f * (caps.maxK - caps.minK)))} ${f * 100}%`).join(", ");
     const today = !c.history_hours;
     const hours = today ? ["00", "06", "12", "18", "24"] : [`−${c.history_hours} h`, "", "", "", "now"];
@@ -983,10 +1080,13 @@ class LightingCard extends HTMLElement {
         </div>` : ""}
       ${caps.effects.length ? `
         <div class="sh-label">Effects</div>
-        <div class="chips wrap">${caps.effects.map((e) => `<button class="chip fx" data-act="effect" data-fx="${esc(e)}">${esc(e)}</button>`).join("")}</div>` : ""}
-      ${room && (room.presets.length || room.scenes.length) ? `
-        <div class="sh-label">${room.scenes.length ? "Scenes and presets" : "Presets"}</div>
-        <div class="chips wrap">${this._chips(room).join("")}</div>` : ""}
+        <div class="chips">${caps.effects.map((e) => `<button class="chip fx" data-act="effect" data-fx="${esc(e)}">${esc(e)}</button>`).join("")}</div>` : ""}
+      ${room && room.presets.length ? `
+        <div class="sh-label">Presets</div>
+        <div class="chips">${this._presetChips(room).join("")}</div>` : ""}
+      ${room && room.scenes.length ? `
+        <div class="sh-label">Scenes</div>
+        <div class="chips">${this._sceneChips(room).join("")}</div>` : ""}
       ${c.history ? `
         <div class="sh-label">${today ? "Today" : `Last ${c.history_hours} h`} <span data-tot="${esc(u.key)}"></span></div>
         <div class="hrow"><div class="strip" data-strip="${esc(u.key)}"></div></div>
@@ -1052,6 +1152,35 @@ class LightingCard extends HTMLElement {
       const p = r?.presets[Number(chip.dataset.i)];
       chip.classList.toggle("active", !!p && this._presetActive(r, p));
     }
+    this._paintAuto(dlg);
+  }
+
+  /** Auto is lit while Adaptive Lighting is on and in charge of every adapted light that's on. */
+  _autoActive(r) {
+    const a = r?.adaptive;
+    const sw = a && this._hass.states[a.sw];
+    if (!sw || sw.state !== "on") return false;
+    const lit = a.lights.filter((id) => this._ent(id).on);
+    const manual = new Set(sw.attributes.manual_control || []);
+    return lit.length > 0 && lit.every((id) => !manual.has(id));
+  }
+
+  _paintAuto(root) {
+    for (const chip of root.querySelectorAll("[data-act=auto]")) {
+      const r = this._model.rooms.find((x) => x.aid === chip.dataset.room);
+      chip.classList.toggle("active", this._autoActive(r));
+    }
+  }
+
+  /** Hands the room back to Adaptive Lighting: forget manual changes, then adapt (turning on if all off). */
+  _auto(r) {
+    const a = r.adaptive;
+    const lit = a.lights.filter((id) => this._ent(id).on);
+    const lights = lit.length ? lit : a.onLights;
+    const h = this._hass;
+    Promise.resolve(h.callService("adaptive_lighting", "set_manual_control", { entity_id: a.sw, lights, manual_control: false }))
+      .then(() => h.callService("adaptive_lighting", "apply", { entity_id: a.sw, lights, turn_on_lights: true, transition: 1 }))
+      .catch((err) => console.warn("lighting-card: adaptive lighting call failed", err));
   }
 
   /* ---------- actions ---------- */
@@ -1114,6 +1243,11 @@ class LightingCard extends HTMLElement {
   _toggle(u) {
     const v = this._val(u);
     if (v.dead) return;
+    if (v.on && u.kind === "room" && u.extra) {
+      // Off means the whole room: its group plus whatever the group doesn't cover (lamps, plugs)
+      const ids = this._onIds([...new Set([...this._targets(u), ...u.extra])]);
+      if (ids.length) return this._control(ids, { on: false }, u.key);
+    }
     this._control(this._targets(u), { on: !v.on }, u.key);
   }
 
@@ -1170,6 +1304,14 @@ class LightingCard extends HTMLElement {
       this._hass.callService("scene", "turn_on", { entity_id: btn.dataset.id });
       btn.classList.add("active");
       setTimeout(() => btn.classList.remove("active"), 1200);
+      return;
+    }
+    if (act === "auto") {
+      const r = m.rooms.find((x) => x.aid === btn.dataset.room);
+      if (r?.adaptive) {
+        this._auto(r);
+        btn.classList.add("active");
+      }
       return;
     }
     if (act === "preset") {
