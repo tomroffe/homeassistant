@@ -1,0 +1,308 @@
+# Raspberry Pi load balancer  (v1)
+# Save as /config/packages/pi_load_balancer.yaml
+#
+# Sensors and phone alerts for the two Pis (trixy, ziggy) that serve the roffe.uk
+# sites. They come from the monitoring in the pi-anycast-lb repo: each Pi keeps
+# metrics for both in VictoriaMetrics on port 8428, and one query a minute per Pi
+# fetches everything. Used by cards/pi-load-balancer-card.js.
+#
+# Needs:
+#   1. Home Assistant can reach 192.168.254.11 and .12 on TCP 8428 (pfSense rule).
+#   2. In /config/secrets.yaml, the value of vault_ha_webhook_id from
+#      pi-anycast-lb, and the same value followed by -heartbeat:
+#        pi_lb_webhook: "..."
+#        pi_lb_webhook_heartbeat: "...-heartbeat"
+#   3. A full restart the first time.
+#
+# Queries: m names each value. "finance" and "roadtrip" are reserved addresses
+# with nothing running yet; take them out of the site query when they go live.
+
+rest:
+  # ---- Trixy: always asked about itself, so its sensors go unavailable with it
+  - resource: http://192.168.254.11:8428/api/v1/query
+    scan_interval: 60
+    timeout: 10
+    params:
+      query: >-
+        label_set(max(node_thermal_zone_temp{instance="trixy"}), "m", "temperature")
+        or label_set(100 * (1 - avg(rate(node_cpu_seconds_total{instance="trixy",mode="idle"}[5m]))), "m", "cpu")
+        or label_set(100 * (1 - max(node_memory_MemAvailable_bytes{instance="trixy"}) / max(node_memory_MemTotal_bytes{instance="trixy"})), "m", "memory")
+        or label_set(100 * (1 - max(node_filesystem_avail_bytes{instance="trixy",mountpoint="/"}) / max(node_filesystem_size_bytes{instance="trixy",mountpoint="/"})), "m", "disk")
+        or label_set(max(node_cooling_device_cur_state{instance="trixy"}), "m", "fan")
+        or label_set(max(increase(node_disk_written_bytes_total{instance="trixy"}[24h])) / 1e6, "m", "sd")
+        or label_set(60 * sum(rate(haproxy_frontend_http_requests_total{instance="trixy",proxy="fe_http"}[5m])), "m", "requests")
+        or label_set(max(frr_bgp_peer_state{instance="trixy"}), "m", "bgp")
+    sensor:
+      - name: Trixy temperature
+        unique_id: pi_lb_trixy_temperature
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'temperature') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'temperature') | first).value[1] | float | round(1) }}"
+        device_class: temperature
+        unit_of_measurement: "°C"
+        state_class: measurement
+      - name: Trixy CPU
+        unique_id: pi_lb_trixy_cpu
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'cpu') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'cpu') | first).value[1] | float | round(0) }}"
+        unit_of_measurement: "%"
+        state_class: measurement
+        icon: mdi:cpu-64-bit
+      - name: Trixy memory
+        unique_id: pi_lb_trixy_memory
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'memory') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'memory') | first).value[1] | float | round(0) }}"
+        unit_of_measurement: "%"
+        state_class: measurement
+        icon: mdi:memory
+      - name: Trixy disk
+        unique_id: pi_lb_trixy_disk
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'disk') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'disk') | first).value[1] | float | round(0) }}"
+        unit_of_measurement: "%"
+        state_class: measurement
+        icon: mdi:micro-sd
+      - name: Trixy fan level
+        unique_id: pi_lb_trixy_fan
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'fan') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'fan') | first).value[1] | float | int }}"
+        state_class: measurement
+        icon: mdi:fan
+      - name: Trixy SD card written in 24 h
+        unique_id: pi_lb_trixy_sd
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'sd') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'sd') | first).value[1] | float | round(0) }}"
+        device_class: data_size
+        unit_of_measurement: MB
+        state_class: measurement
+      - name: Trixy requests
+        unique_id: pi_lb_trixy_requests
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'requests') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'requests') | first).value[1] | float | round(1) }}"
+        unit_of_measurement: "req/min"
+        state_class: measurement
+        icon: mdi:web
+    binary_sensor:
+      # On = this Pi is announcing the sites to pfSense
+      - name: Trixy BGP
+        unique_id: pi_lb_trixy_bgp
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'bgp') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'bgp') | first).value[1] | float == 1 }}"
+        device_class: connectivity
+
+  # ---- Ziggy: always asked about itself, so its sensors go unavailable with it
+  - resource: http://192.168.254.12:8428/api/v1/query
+    scan_interval: 60
+    timeout: 10
+    params:
+      query: >-
+        label_set(max(node_thermal_zone_temp{instance="ziggy"}), "m", "temperature")
+        or label_set(100 * (1 - avg(rate(node_cpu_seconds_total{instance="ziggy",mode="idle"}[5m]))), "m", "cpu")
+        or label_set(100 * (1 - max(node_memory_MemAvailable_bytes{instance="ziggy"}) / max(node_memory_MemTotal_bytes{instance="ziggy"})), "m", "memory")
+        or label_set(100 * (1 - max(node_filesystem_avail_bytes{instance="ziggy",mountpoint="/"}) / max(node_filesystem_size_bytes{instance="ziggy",mountpoint="/"})), "m", "disk")
+        or label_set(max(node_cooling_device_cur_state{instance="ziggy"}), "m", "fan")
+        or label_set(max(increase(node_disk_written_bytes_total{instance="ziggy"}[24h])) / 1e6, "m", "sd")
+        or label_set(60 * sum(rate(haproxy_frontend_http_requests_total{instance="ziggy",proxy="fe_http"}[5m])), "m", "requests")
+        or label_set(max(frr_bgp_peer_state{instance="ziggy"}), "m", "bgp")
+    sensor:
+      - name: Ziggy temperature
+        unique_id: pi_lb_ziggy_temperature
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'temperature') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'temperature') | first).value[1] | float | round(1) }}"
+        device_class: temperature
+        unit_of_measurement: "°C"
+        state_class: measurement
+      - name: Ziggy CPU
+        unique_id: pi_lb_ziggy_cpu
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'cpu') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'cpu') | first).value[1] | float | round(0) }}"
+        unit_of_measurement: "%"
+        state_class: measurement
+        icon: mdi:cpu-64-bit
+      - name: Ziggy memory
+        unique_id: pi_lb_ziggy_memory
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'memory') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'memory') | first).value[1] | float | round(0) }}"
+        unit_of_measurement: "%"
+        state_class: measurement
+        icon: mdi:memory
+      - name: Ziggy disk
+        unique_id: pi_lb_ziggy_disk
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'disk') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'disk') | first).value[1] | float | round(0) }}"
+        unit_of_measurement: "%"
+        state_class: measurement
+        icon: mdi:micro-sd
+      - name: Ziggy fan level
+        unique_id: pi_lb_ziggy_fan
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'fan') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'fan') | first).value[1] | float | int }}"
+        state_class: measurement
+        icon: mdi:fan
+      - name: Ziggy SD card written in 24 h
+        unique_id: pi_lb_ziggy_sd
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'sd') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'sd') | first).value[1] | float | round(0) }}"
+        device_class: data_size
+        unit_of_measurement: MB
+        state_class: measurement
+      - name: Ziggy requests
+        unique_id: pi_lb_ziggy_requests
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'requests') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'requests') | first).value[1] | float | round(1) }}"
+        unit_of_measurement: "req/min"
+        state_class: measurement
+        icon: mdi:web
+    binary_sensor:
+      # On = this Pi is announcing the sites to pfSense
+      - name: Ziggy BGP
+        unique_id: pi_lb_ziggy_bgp
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'bgp') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'bgp') | first).value[1] | float == 1 }}"
+        device_class: connectivity
+
+  # ---- Shared by both Pis: ask Trixy, or Ziggy while Trixy is away
+  - resource_template: >-
+      http://{{ '192.168.254.11' if has_value('sensor.trixy_temperature') else '192.168.254.12' }}:8428/api/v1/query
+    scan_interval: 60
+    timeout: 10
+    params:
+      query: >-
+        label_set(max by (proxy) (haproxy_backend_status{state="UP",proxy!~"be_unknown|be_finance|be_roadtrip"}), "m", "site")
+        or label_set(max(pg_replication_lag_seconds), "m", "lag")
+        or label_set(max(pg_replication_slot_slot_is_active), "m", "replicating")
+        or label_set(min(pi_backup_last_success_seconds) > 0, "m", "backup")
+        or label_set((min(pi_certificate_expiry_seconds) - time()) / 86400, "m", "certificate")
+        or label_set(max by (alertname, pi, site) (ALERTS{alertstate="firing",alertname!="Heartbeat"}), "m", "alert")
+    sensor:
+      # "herkules:1 roffe-uk:0", 1 = online. The template sensor below splits it.
+      - name: Pi load balancer site states
+        unique_id: pi_lb_site_states
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'site') | list | count > 0 }}"
+        value_template: >-
+          {% set ns = namespace(out=[]) %}
+          {% for r in value_json.data.result | selectattr('metric.m', 'eq', 'site') | sort(attribute='metric.proxy') %}
+          {% set ns.out = ns.out + [r.metric.proxy | replace('be_', '', 1) ~ ':' ~ r.value[1]] %}
+          {% endfor %}
+          {{ (ns.out | join(' '))[:255] }}
+        icon: mdi:web-check
+      # "none", or "BgpDown ziggy, SiteDown herkules"
+      - name: Pi load balancer alerts
+        unique_id: pi_lb_alerts
+        availability: "{{ value_json is defined }}"
+        value_template: >-
+          {% set ns = namespace(out=[]) %}
+          {% for r in value_json.data.result | selectattr('metric.m', 'eq', 'alert') %}
+          {% set ns.out = ns.out + [(r.metric.alertname ~ ' ' ~ (r.metric.site | default(r.metric.pi | default('')))) | trim] %}
+          {% endfor %}
+          {{ (ns.out | unique | sort | join(', '))[:255] or 'none' }}
+        icon: mdi:alert-circle-outline
+      - name: Pi database copy lag
+        unique_id: pi_lb_replication_lag
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'lag') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'lag') | first).value[1] | float | round(0) }}"
+        device_class: duration
+        unit_of_measurement: s
+        state_class: measurement
+      - name: Pi certificate days left
+        unique_id: pi_lb_certificate_days
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'certificate') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'certificate') | first).value[1] | float | round(0, 'floor') }}"
+        unit_of_measurement: d
+        state_class: measurement
+        icon: mdi:certificate-outline
+      # The older of the two Pis' last good backups
+      - name: Pi last backup
+        unique_id: pi_lb_last_backup
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'backup') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'backup') | first).value[1] | float | int | as_datetime }}"
+        device_class: timestamp
+    binary_sensor:
+      - name: Pi database copying
+        unique_id: pi_lb_replicating
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'replicating') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'replicating') | first).value[1] | float == 1 }}"
+        device_class: connectivity
+
+template:
+  - sensor:
+      - name: Pi sites online
+        unique_id: pi_lb_sites_online
+        icon: mdi:web-check
+        state_class: measurement
+        unit_of_measurement: sites
+        availability: "{{ has_value('sensor.pi_load_balancer_site_states') }}"
+        state: "{{ states('sensor.pi_load_balancer_site_states').split() | select('search', ':1$') | list | count }}"
+        attributes:
+          total: "{{ states('sensor.pi_load_balancer_site_states').split() | count }}"
+          offline: >-
+            {{ states('sensor.pi_load_balancer_site_states').split() | reject('search', ':1$')
+               | map('regex_replace', ':.*$', '') | list }}
+  - binary_sensor:
+      - name: Trixy online
+        unique_id: pi_lb_trixy_online
+        device_class: connectivity
+        state: "{{ has_value('sensor.trixy_temperature') }}"
+      - name: Ziggy online
+        unique_id: pi_lb_ziggy_online
+        device_class: connectivity
+        state: "{{ has_value('sensor.ziggy_temperature') }}"
+
+  # The Pis report every 4 minutes. This turns off 15 minutes after they stop.
+  - triggers:
+      - trigger: webhook
+        webhook_id: !secret pi_lb_webhook_heartbeat
+        allowed_methods: [POST]
+        local_only: true
+    binary_sensor:
+      - name: Pi load balancer monitoring
+        unique_id: pi_lb_monitoring
+        device_class: connectivity
+        state: "{{ true }}"
+        auto_off: "00:15:00"
+
+automation:
+  - id: pi_lb_alerts
+    alias: Pi load balancer alerts
+    description: Each alert from the Pis, replaced by "Resolved" when it clears
+    mode: queued
+    max: 20
+    triggers:
+      - trigger: webhook
+        webhook_id: !secret pi_lb_webhook
+        allowed_methods: [POST]
+        local_only: true
+    actions:
+      - repeat:
+          for_each: "{{ trigger.json.alerts }}"
+          sequence:
+            - action: notify.mobile_app_toms_pixel_8
+              data:
+                title: >-
+                  {{ ('Resolved' if repeat.item.status == 'resolved'
+                      else repeat.item.labels.severity | capitalize)
+                     ~ ': ' ~ repeat.item.labels.alertname }}
+                message: "{{ repeat.item.annotations.summary }}"
+                data:
+                  tag: "pi-lb-{{ repeat.item.fingerprint }}"
+                  channel: Pi load balancer
+                  ttl: 0
+                  priority: high
+
+  - id: pi_lb_silent
+    alias: Pi load balancer monitoring went silent
+    description: Covers both Pis being down, which they cannot report themselves
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.pi_load_balancer_monitoring
+        from: "on"
+        to: "off"
+    actions:
+      - action: notify.mobile_app_toms_pixel_8
+        data:
+          title: "Urgent: no word from the Pis"
+          message: No heartbeat for 15 minutes. Both Pis, or their link to Home Assistant, may be down.
+          data:
+            tag: pi-lb-heartbeat
+            channel: Pi load balancer
+            ttl: 0
+            priority: high

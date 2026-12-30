@@ -54,9 +54,11 @@ Keep README.md's tables (versions, resource URLs) in step with the table below.
 | `cards/dehumidifier-card.js` | `/config/www/` | `/local/dehumidifier-card.js?v=2` | v2 |
 | `cards/lighting-card.js` | `/config/www/` | `/local/lighting-card.js?v=5` | v4 (Auto chip for Adaptive Lighting, deployed 17 Dec 2026; v3 kept on the Pi as `lighting-card.js.v3.bak`, v2 as `.v2.bak`) |
 | `cards/fuel-prices-card.js` | `/config/www/` | `/local/fuel-prices-card.js?v=1` | v1 (deployed 6 Dec 2026 with the resource and the Fuel dashboard) |
+| `cards/pi-load-balancer-card.js` | `/config/www/` | `/local/pi-load-balancer-card.js?v=1` | v1 (deployed 30 Dec 2026 with the resource and the Load balancer dashboard) |
 | `floorplan/house.svg`, `floorplan/house.css` | `/config/www/floorplan/` | n/a (loaded with `cache: false`) | v1 (deployed 12 Dec 2026) |
 | `dashboards/floorplan-dashboard.yaml` | Floorplan dashboard (`dashboard-floorplan`) → Raw configuration editor | n/a | v1 (created over the WebSocket API 12 Dec 2026) |
 | `dashboards/fuel-dashboard.yaml` | Fuel dashboard (`dashboard-fuel`) → Raw configuration editor | n/a | current (created over the WebSocket API 6 Dec 2026) |
+| `dashboards/pi-dashboard.yaml` | Load balancer dashboard (`dashboard-pis`) → Raw configuration editor | n/a | v1 (created over the WebSocket API 30 Dec 2026) |
 | `dashboards/main-dashboard.yaml` | Main dashboard → Raw configuration editor | n/a | current (copied from HA 9 Nov 2026) |
 | `dashboards/lighting-dashboard.yaml` | Lighting dashboard → Raw configuration editor | n/a | current |
 | `dashboards/dehumidifier-card.yaml` | Card YAML for the landing dehumidifier | n/a | current |
@@ -71,6 +73,7 @@ Keep README.md's tables (versions, resource URLs) in step with the table below.
 | `packages/annex_garden_light_switch.yaml` | `/config/packages/` | n/a (package) | v1 (installed 30 Nov 2026): Sonoff ZBMINIR2 "Annex Garden Light Switch" (Z2M, `0x6ce4a4fffe5cc3ab`) in detach relay mode + edge trigger; MQTT trigger on `zigbee2mqtt/Annex Garden Light Switch/action` payload `toggle` → `light.toggle light.annex_garden_light`, or relay back on if it's off. Tested end to end with simulated MQTT publishes |
 | `packages/living_room_downlights.yaml`, `living_room_switch.yaml`, `living_room_wall_switch.yaml`, `christmas_lights.yaml`, `living_room_adaptive_lighting.yaml` | `/config/packages/` | n/a (package) | v2 / v4 / v4 / v2 / v1 (deployed 17 Dec 2026; earlier copies in `/root/*.bak-20261217` and `/root/*.bak-v3` on the Pi) |
 | `packages/annex_climate.yaml` | `/config/packages/` | n/a (package) | v1 (installed 27 Nov 2026): `sensor.annex_average_temperature` / `_humidity`, mean of Annex Office + Annex Bedroom SNZB-02D, for the second climate overview card ("Annex inside") on the House view. Each climate card compares with its own building's outdoor sensor: house card `outside: sensor.nexus_th_4_temperature`, annex card `outside: sensor.driveway_motion_sensor_temperature` (both use the driveway sensor for light) |
+| `packages/pi_load_balancer.yaml` | `/config/packages/` | n/a (package) | v1 (written 29 Dec 2026, not active yet: staged on the Pi as `/root/pi_load_balancer.yaml.staged` until `pi_lb_webhook` and `pi_lb_webhook_heartbeat` are in `/config/secrets.yaml`, then move it to `/config/packages/` and restart): REST sensors from VictoriaMetrics on the Pis (repo `pi-anycast-lb`), webhook alerts and heartbeat. Uses `!secret`, so `yaml.safe_load` needs a constructor for it |
 
 Resources are added in **Settings → Dashboards → ⋮ → Resources**, type **JavaScript module**. Always change the `?v=` number after replacing a file, or browsers and the phone app keep the old cached copy.
 
@@ -97,14 +100,14 @@ Better Thermostat controls each room's valve. It never talks to the boiler. The 
 - `input_text.house_heating_previous_preset`: last normal preset, used by Boost restore and the power button
 - `timer.house_heating_boost` (`restore: true`)
 - `input_text.heating_locked_rooms` (max 255): comma-separated BT climate IDs that house presets skip (per-room lock, toggled from the house dial's room list). Locked rooms still count for heat demand, even with the house preset Off
-- `timer.heating_boiler_off` (`restore: true`): 2-min countdown between "no demand" and Hive going low; the house dial shows it as "Boiler off in m:ss"
+- `timer.heating_boiler_off` (`restore: true`): 15 s countdown between "no demand" and Hive going low; the house dial shows it as "Boiler off in m:ss"
 - `input_boolean.heating_pause_boiler_control`: when on, the automation leaves Hive alone (named "pause" so the default off state means control is active)
 
 **Template sensor**
-- `binary_sensor.heat_demand`: on when any BT room is not off and either `hvac_action == heating` or current < target − 0.3. `delay_on` 2 min, no `delay_off` (the off delay is the visible timer below). Attribute `rooms_calling` lists the room names.
+- `binary_sensor.heat_demand`: on when any BT room is not off and either `hvac_action == heating` or current < target − 0.3. `delay_on` 15 s, no `delay_off` (the off delay is the visible timer below). Attribute `rooms_calling` lists the room names.
 
 **Automations**
-1. `hive_call_for_heat`: on demand change, HA start, pause turned off, and every 30 min. It sets Hive to `heat` mode, then 25 °C (demand) or 12 °C (setback and frost protection if HA dies). When demand ends with Hive at 25 it starts `timer.heating_boiler_off` (2 min, `off_delay` variable) and sets 12 °C when it finishes; demand returning cancels it, and the Off preset skips it. It skips calls when Hive already matches, to spare the cloud API.
+1. `hive_call_for_heat`: on demand change, HA start, pause turned off, and every 30 min. It sets Hive to `heat` mode, then 25 °C (demand) or 12 °C (setback and frost protection if HA dies). When demand ends with Hive at 25 it starts `timer.heating_boiler_off` (15 s, `off_delay` variable) and sets 12 °C when it finishes; demand returning cancels it, and the Off preset skips it. It skips calls when Hive already matches, to spare the cloud API.
 2. `house_heating_apply_preset`: when the preset changes, or the active preset's temperature changes, it sets every available BT room that is not in `input_text.heating_locked_rooms`. When a room is unlocked, it applies the current preset to just that room. `Off` turns rooms off. Otherwise it clears each room's own BT preset (`continue_on_error`), turns off rooms on, waits 2 s, then sets the temperature. Manual is a preset with its own temperature, which is what the dial's −/+ uses.
 3. `house_heating_boost_timer`: remembers the previous preset (Comfort/Eco/Sleep/Away/Manual), starts the timer on Boost, cancels it on leaving Boost, and restores the previous preset (default Comfort) when it finishes.
 4. `house_heating_seed_defaults`: on start, any preset still at 5 °C (fresh helper) is set to its default: Comfort 21, Eco 19, Sleep 17, Away 15, Boost 23, Manual 20. **First install therefore sets every room to 21 °C.**
@@ -291,6 +294,8 @@ For the **Fuel Prices** integration (HACS, domain `fuel_prices`, config entry `0
 - Car park: `camera.parking_high_resolution_channel`, `binary_sensor.parking_motion`, `_person_detected`, `_vehicle_detected`, plus the floodlight tile
 - Back gate: `camera.back_gate_high_resolution_channel`, `binary_sensor.back_gate_person_detected`
 
+**Load balancer dashboard** (URL `dashboard-pis`, from `pi-dashboard.yaml`, created 30 Dec 2026): `pi-load-balancer-card` | 72 h availability history, SD card tiles.
+
 ---
 
 ## 6. Decisions and why
@@ -304,6 +309,7 @@ For the **Fuel Prices** integration (HACS, domain `fuel_prices`, config entry `0
 - **Debounced −/+** (1 s dial, 0.7 s tiles) so rapid taps send one change.
 - **Dew point from the inside temperature** on the overview, and the room's own temperature in room panels.
 - **Two outdoor sensors, compared rather than averaged.** The house sensor (Nexus-TH) and annex sensor (parking) read differently because of where they're mounted (wall warmth, sun, shelter), so the outdoor sensors card shows both and their bias against Google rather than merging them. The weather card keeps Google as the hero by default so feels-like, high/low and the graph stay consistent.
+- **Pi load balancer: each Pi is asked about itself**, so its sensors go unavailable with it and `binary_sensor.<pi>_online` is just "has a temperature". Shared values (sites, database, alerts) come from Trixy, or from Ziggy while `sensor.trixy_temperature` is unavailable. Sites travel as one string (`herkules:1 …`) because REST sensors can't build list attributes.
 
 ## 7. Gotchas already hit
 

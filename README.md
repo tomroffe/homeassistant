@@ -50,6 +50,7 @@ MEMORY.md     background, decisions and gotchas
 | Dehumidifier | `cards/dehumidifier-card.js` | `/local/dehumidifier-card.js?v=2` | `dashboards/dehumidifier-card.yaml` | A `humidifier.*` entity (Tuya Arete Two here) |
 | Lighting | `cards/lighting-card.js` | `/local/lighting-card.js?v=5` | `dashboards/lighting-dashboard.yaml` | Lights assigned to areas (and areas to floors) |
 | Fuel prices | `cards/fuel-prices-card.js` | `/local/fuel-prices-card.js?v=1` | `dashboards/fuel-dashboard.yaml` | Fuel Prices (HACS, `fuel_prices`) |
+| Pi load balancer | `cards/pi-load-balancer-card.js` | `/local/pi-load-balancer-card.js?v=1` | `dashboards/pi-dashboard.yaml` | `packages/pi_load_balancer.yaml` |
 
 | Package | File | What it does |
 |---|---|---|
@@ -64,6 +65,7 @@ MEMORY.md     background, decisions and gotchas
 | Living Room adaptive lighting | `packages/living_room_adaptive_lighting.yaml` | Time-of-day brightness and warmth for the Living Room (Adaptive Lighting integration, set up in the UI; the file lists its settings): 100 % / 4000 K by day, warmer from 16:00 and dimmer from 17:00 in winter, night mode 5 % / 2200 K from 22:00 to 06:00 |
 | Living Room wall switch | `packages/living_room_wall_switch.yaml` | Two-gang Sonoff MINI-ZB2GS in detach relay mode: every flip of rocker 1 toggles Front, rocker 2 toggles Rear |
 | Annex garden light switch | `packages/annex_garden_light_switch.yaml` | The Annex garden wall switch (Sonoff ZBMINIR2 in detach relay mode) toggles the Hue bulb `light.annex_garden_light` |
+| Pi load balancer | `packages/pi_load_balancer.yaml` | Sensors and phone alerts for the two Raspberry Pis that serve the roffe.uk sites |
 
 ## Requirements
 
@@ -490,6 +492,25 @@ history_days: 10
 # title: false            # hide the title
 ```
 
+### Pi load balancer (`custom:pi-load-balancer-card`)
+
+The two Raspberry Pis (Trixy and Ziggy) that serve the roffe.uk sites. A status line
+in plain English, a red banner per alert, a tile per Pi (temperature, CPU, memory,
+requests, fan, and whether it is taking traffic), a chip per site, then the database
+copy, last backup and certificate. The graph has a line per Pi for temperature,
+requests, CPU or memory.
+
+```yaml
+type: custom:pi-load-balancer-card
+url: http://192.168.254.11:8428/vmui/#/dashboards   # optional link to all the graphs
+# title: Load balancer     # false hides it
+# hours: 24
+# ranges: [6, 24, 72]
+```
+
+It needs `packages/pi_load_balancer.yaml`. The sensors work in any other card too, e.g.
+`sensor.trixy_temperature`, `binary_sensor.ziggy_online`, `sensor.pi_sites_online`.
+
 ## Dashboards
 
 | File | How to use it |
@@ -498,6 +519,7 @@ history_days: 10
 | `dashboards/lighting-dashboard.yaml` | Create a dashboard (e.g. URL `dashboard-lighting`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. Three panel tabs, each the lighting card filtered: **House** (Ground and First floor, plus lights with no area), **Annex** (the Annex floor, plus the Christmas star plug) and **Outside** (Front door, Front garden, Alleyway, Driveway, Garden). |
 | `dashboards/fuel-dashboard.yaml` | Create a dashboard (title Fuel, icon `mdi:gas-station`, URL `dashboard-fuel`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. One panel view with the fuel prices card. |
 | `dashboards/floorplan-dashboard.yaml` | Copy `floorplan/house.svg` and `floorplan/house.css` to `/config/www/floorplan/`, then create a dashboard (title Floorplan, icon `mdi:floor-plan`, URL `dashboard-floorplan`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. Needs **ha-floorplan** (HACS). One panel view with the ground floor plan: tap a downlight, the Front/Rear zone or the wall switch to toggle (hold for more-info); live temperature and humidity; camera cones pulse on motion; the doorbell chime pulses on a ring; the Hive chip is orange while the boiler fires; a room's floor warms while it calls for heat. The rules only set `data-*` attributes; how each state looks is in `house.css`. |
+| `dashboards/pi-dashboard.yaml` | Create a dashboard (title Load balancer, icon `mdi:server-network`, URL `dashboard-pis`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. |
 | `dashboards/dehumidifier-card.yaml` | One **Manual** card. The heating dashboard also includes it, under Boiler and in its Dehumidifier view. |
 | `dashboards/heating-dashboard.yaml` | Create a dashboard (URL must contain a hyphen, e.g. `dashboard-heating`) → ✏️ → ⋮ → **Raw configuration editor** → replace everything with this file. |
 | `dashboards/outdoor-cards.yaml` | Four cards separated by `---` (weather, outdoor sensors, air quality, travel). Paste each one as a **Manual** card. |
@@ -573,6 +595,20 @@ of the wall switch makes Zigbee2MQTT publish `toggle` on
 - If the relay is off, the bulb has no power. A flip then turns the relay back on.
 - Install as in [Installing a package](#installing-a-package), then reload Automations
   (no restart needed).
+
+### `packages/pi_load_balancer.yaml` (v1)
+
+Reads the metrics the Pis already keep (VictoriaMetrics, set up by the `pi-anycast-lb`
+repo), with one request a minute to each Pi and one for what they share.
+
+- In pfSense, allow Home Assistant (192.168.252.9) to reach 192.168.254.11 and
+  192.168.254.12 on TCP 8428.
+- Add `pi_lb_webhook` and `pi_lb_webhook_heartbeat` to `/config/secrets.yaml` first; the
+  file's header says what they are. Without them Home Assistant rejects the package.
+- Alerts arrive on the phone, and "Resolved" replaces them when they clear. If the Pis
+  go silent for 15 minutes, that raises an alert too.
+- When Trixy is down, the shared sensors switch to Ziggy within a minute or two.
+- Install as in [Installing a package](#installing-a-package); a full restart is needed.
 
 ## Updating
 

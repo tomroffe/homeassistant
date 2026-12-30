@@ -1,0 +1,52 @@
+# Load balancer dashboard (the two Raspberry Pis that serve the roffe.uk sites)
+# Settings → Dashboards → Add dashboard → New dashboard from scratch, title
+# "Load balancer", icon mdi:server-network, URL "dashboard-pis". Open it → pencil
+# → three dots → Raw configuration editor → replace everything with this.
+#
+# Needs packages/pi_load_balancer.yaml and the resource
+# /local/pi-load-balancer-card.js?v=1.
+
+title: Load balancer
+views:
+  - title: Load balancer
+    path: pis
+    icon: mdi:server-network
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: custom:pi-load-balancer-card
+            url: http://192.168.254.11:8428/vmui/#/dashboards
+      - type: grid
+        cards:
+          - type: heading
+            heading: Availability
+            icon: mdi:lan-check
+          - type: history-graph
+            hours_to_show: 72
+            grid_options: { columns: full }
+            entities:
+              - entity: binary_sensor.trixy_online
+              - entity: binary_sensor.trixy_bgp
+              - entity: binary_sensor.ziggy_online
+              - entity: binary_sensor.ziggy_bgp
+              - entity: binary_sensor.pi_database_copying
+                name: Database copying
+              - entity: binary_sensor.pi_load_balancer_monitoring
+                name: Monitoring heartbeat
+          - type: heading
+            heading: SD cards
+            icon: mdi:micro-sd
+          - type: tile
+            entity: sensor.trixy_sd_card_written_in_24_h
+            name: Trixy written in 24 h
+          - type: tile
+            entity: sensor.ziggy_sd_card_written_in_24_h
+            name: Ziggy written in 24 h
+          - type: tile
+            entity: sensor.trixy_disk
+            name: Trixy disk used
+          - type: tile
+            entity: sensor.ziggy_disk
+            name: Ziggy disk used
