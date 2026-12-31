@@ -1,4 +1,4 @@
-# Heating dashboard (four views: Whole house, Rooms, Annex, Dehumidifier)
+# Heating dashboard (four views: Whole house, Annex, Rooms, Dehumidifier)
 # Open the Heating dashboard → pencil → three dots → Raw configuration editor →
 # replace everything with this.
 #
@@ -11,7 +11,6 @@ views:
     path: house
     icon: mdi:home-thermometer
     type: sections
-    max_columns: 2
     sections:
       - type: grid
         cards:
@@ -23,20 +22,8 @@ views:
             boiler_entity: climate.turnuptheheat
             grid_options:
               columns: full
-
       - type: grid
         cards:
-          - type: heading
-            heading: History
-            icon: mdi:chart-line
-          - type: custom:heating-stats-card
-            light_entity: sensor.driveway_motion_sensor_illuminance # day/night band on the graph (card v7)
-            boiler_entity: climate.turnuptheheat
-            # outdoor_entity: sensor.driveway_motion_sensor_temperature  # annex Hue sensor, confirmed 27 Nov 2026
-            hours: 24
-            ranges: [6, 24, 72]
-            grid_options:
-              columns: full
           - type: heading
             heading: Boiler
             icon: mdi:fire
@@ -57,6 +44,19 @@ views:
             grid_options:
               columns: full
           - type: heading
+            heading: History
+            icon: mdi:chart-line
+          - type: custom:heating-stats-card
+            light_entity: sensor.driveway_motion_sensor_illuminance # day/night band on the graph (card v7)
+            boiler_entity: climate.turnuptheheat
+            # outdoor_entity: sensor.driveway_motion_sensor_temperature  # annex Hue sensor, confirmed 27 Nov 2026
+            hours: 24
+            ranges: [6, 24, 72]
+            grid_options:
+              columns: full
+      - type: grid
+        cards:
+          - type: heading
             heading: Dehumidifier
             icon: mdi:air-humidifier
           - type: custom:dehumidifier-card
@@ -64,63 +64,8 @@ views:
             name: Landing
             grid_options:
               columns: full
-
-  - title: Rooms
-    path: rooms
-    icon: mdi:radiator
-    type: sections
-    max_columns: 4
-    sections:
-      - type: grid
-        column_span: 4
-        cards:
-          - type: heading
-            heading: Rooms
-            icon: mdi:radiator
-          # Every Better Thermostat room appears automatically.
-          # To choose or order them yourself, add for example:
-          #   rooms:
-          #     - climate.library
-          #     - entity: climate.kitchen
-          #       controls:
-          #         - sensor.kitchen_radiator_battery
-          - type: custom:heating-rooms-card
-            light_entity: sensor.driveway_motion_sensor_illuminance # day/night band on the graph (card v7)
-            history: true # pair each room dial with its history panel
-            history_hours: 24
-            # Needed for the heat-loss coefficient. Use the same outdoor sensor
-            # you picked in Better Thermostat (check the real entity ID):
-            # outdoor_entity: sensor.driveway_motion_sensor_temperature
-            min_width_history: 620
-            card:
-              dial_size: 220
-
-      # Annex rooms: one wall thermostat (in the Annex Office) heats both, so both
-      # dials set the same target. The Bedroom shows its own sensor's temperature.
-      # Listed here, not auto-discovered, so they stay out of the house heating.
-      - type: grid
-        column_span: 4
-        cards:
-          - type: heading
-            heading: Annex
-            icon: mdi:home-floor-a
-          - type: custom:heating-rooms-card
-            light_entity: sensor.driveway_motion_sensor_illuminance # day/night band on the graph (card v7)
-            history: true
-            history_hours: 24
-            outdoor_entity: sensor.driveway_motion_sensor_temperature # annex-mounted
-            min_width_history: 620
-            card:
-              dial_size: 220
-            rooms:
-              - entity: climate.annex_thermostat
-                name: Annex Office
-                humidity_entity: sensor.desk_temperature_humidity_humidity
-              - entity: climate.annex_thermostat
-                name: Annex Bedroom
-                temperature_entity: sensor.bedroom_temperature_humidity_temperature
-                humidity_entity: sensor.bedroom_temperature_humidity_humidity
-
+    max_columns: 3
+    cards: []
   # Annex: its own Sonoff TP-WGZBA wall thermostat (relay to the annex heating),
   # separate from Hive and the house presets. Not a Better Thermostat room, so
   # the whole-house dial and binary_sensor.heat_demand ignore it.
@@ -163,11 +108,13 @@ views:
               - hvac_action
             features:
               - type: climate-hvac-modes
-                hvac_modes: ["off", auto, heat]
+                hvac_modes:
+                  - 'off'
+                  - auto
+                  - heat
             features_position: bottom
             grid_options:
               columns: full
-
       - type: grid
         cards:
           - type: heading
@@ -182,7 +129,6 @@ views:
             ranges: [6, 24, 72]
             grid_options:
               columns: full
-
       # Same room dials as Rooms > Annex, full width under the two columns.
       - type: grid
         column_span: 2
@@ -206,7 +152,60 @@ views:
                 name: Annex Bedroom
                 temperature_entity: sensor.bedroom_temperature_humidity_temperature
                 humidity_entity: sensor.bedroom_temperature_humidity_humidity
-
+  - title: Rooms
+    path: rooms
+    icon: mdi:radiator
+    type: sections
+    max_columns: 4
+    sections:
+      - type: grid
+        column_span: 4
+        cards:
+          - type: heading
+            heading: Rooms
+            icon: mdi:radiator
+          # Every Better Thermostat room appears automatically.
+          # To choose or order them yourself, add for example:
+          #   rooms:
+          #     - climate.library
+          #     - entity: climate.kitchen
+          #       controls:
+          #         - sensor.kitchen_radiator_battery
+          - type: custom:heating-rooms-card
+            light_entity: sensor.driveway_motion_sensor_illuminance # day/night band on the graph (card v7)
+            history: true # pair each room dial with its history panel
+            history_hours: 24
+            # Needed for the heat-loss coefficient. Use the same outdoor sensor
+            # you picked in Better Thermostat (check the real entity ID):
+            # outdoor_entity: sensor.driveway_motion_sensor_temperature
+            min_width_history: 620
+            card:
+              dial_size: 220
+      # Annex rooms: one wall thermostat (in the Annex Office) heats both, so both
+      # dials set the same target. The Bedroom shows its own sensor's temperature.
+      # Listed here, not auto-discovered, so they stay out of the house heating.
+      - type: grid
+        column_span: 4
+        cards:
+          - type: heading
+            heading: Annex
+            icon: mdi:home-floor-a
+          - type: custom:heating-rooms-card
+            light_entity: sensor.driveway_motion_sensor_illuminance # day/night band on the graph (card v7)
+            history: true
+            history_hours: 24
+            outdoor_entity: sensor.driveway_motion_sensor_temperature # annex-mounted
+            min_width_history: 620
+            card:
+              dial_size: 220
+            rooms:
+              - entity: climate.annex_thermostat
+                name: Annex Office
+                humidity_entity: sensor.desk_temperature_humidity_humidity
+              - entity: climate.annex_thermostat
+                name: Annex Bedroom
+                temperature_entity: sensor.bedroom_temperature_humidity_temperature
+                humidity_entity: sensor.bedroom_temperature_humidity_humidity
   - title: Dehumidifier
     path: dehumidifier
     icon: mdi:air-humidifier
@@ -225,7 +224,6 @@ views:
             dial_size: 280
             grid_options:
               columns: full
-
       - type: grid
         cards:
           - type: heading

@@ -244,6 +244,52 @@ views:
     title: Annex
     path: annex
     sections:
+      # Annex heating: its own wall thermostat (in the office), separate from Hive.
+      # Same cards as Heating dashboard > Annex; needs heating-dial-card.js?v=10.
+      - type: grid
+        cards:
+          - type: heading
+            heading_style: title
+            heading: Heating
+            icon: mdi:radiator
+          - type: custom:heating-dial-card
+            entity: climate.annex_thermostat
+            show_name: false
+            humidity_entity: sensor.annex_average_humidity
+            dial_size: 240
+            grid_options:
+              columns: full
+            commit_delay: 2000
+          - type: tile
+            entity: climate.annex_thermostat
+            name: Mode
+            icon: mdi:calendar-clock
+            state_content:
+              - hvac_mode
+              - hvac_action
+            features:
+              - type: climate-hvac-modes
+                hvac_modes:
+                  - 'off'
+                  - auto
+                  - heat
+            features_position: bottom
+            grid_options:
+              columns: full
+          - type: tile
+            entity: sensor.bedroom_temperature_humidity_temperature
+            name: Bedroom
+            icon: mdi:bed-outline
+          - type: tile
+            entity: sensor.desk_temperature_humidity_temperature
+            name: Office
+            icon: mdi:desk
+          - type: tile
+            entity: sensor.bedroom_temperature_humidity_humidity
+            name: Bedroom humidity
+          - type: tile
+            entity: sensor.desk_temperature_humidity_humidity
+            name: Office humidity
       - type: grid
         cards:
           - type: heading
@@ -267,49 +313,38 @@ views:
             features:
               - type: light-color-favorites
             features_position: bottom
-      # Annex heating: its own wall thermostat (in the office), separate from Hive.
-      # Same cards as Heating dashboard > Annex; needs heating-dial-card.js?v=10.
-      - type: grid
-        cards:
-          - type: heading
-            heading_style: title
-            heading: Heating
-            icon: mdi:radiator
-          - type: custom:heating-dial-card
-            entity: climate.annex_thermostat
-            show_name: false
-            commit_delay: 2000
-            humidity_entity: sensor.annex_average_humidity
-            dial_size: 240
+          - type: tile
             grid_options:
               columns: full
-          - type: tile
-            entity: climate.annex_thermostat
-            name: Mode
-            icon: mdi:calendar-clock
-            state_content:
-              - hvac_mode
-              - hvac_action
+              rows: auto
+            entity: switch.annex_christmas_star_light
+            icon: mdi:desk-lamp
+            show_entity_picture: false
+            hide_state: true
+            vertical: false
             features:
-              - type: climate-hvac-modes
-                hvac_modes: ["off", auto, heat]
+              - type: toggle
             features_position: bottom
+          - type: tile
+            grid_options:
+              rows: auto
+              columns: full
+            entity: light.driveway_floodlight
+            name: Garden Decking
+            icon: mdi:shovel
+            vertical: false
+            features:
+              - type: light-color-favorites
+            features_position: bottom
+          - type: heading
+            heading: Sonos
+            heading_style: title
+            icon: mdi:speaker-wireless
+          - type: media-control
+            entity: media_player.annex
             grid_options:
               columns: full
-          - type: tile
-            entity: sensor.desk_temperature_humidity_temperature
-            name: Office
-            icon: mdi:desk
-          - type: tile
-            entity: sensor.desk_temperature_humidity_humidity
-            name: Office humidity
-          - type: tile
-            entity: sensor.bedroom_temperature_humidity_temperature
-            name: Bedroom
-            icon: mdi:bed-outline
-          - type: tile
-            entity: sensor.bedroom_temperature_humidity_humidity
-            name: Bedroom humidity
+              rows: 3
       - type: grid
         cards:
           - type: heading
@@ -326,7 +361,6 @@ views:
             grid_options:
               columns: full
           - type: custom:heating-stats-card
-            light_entity: sensor.driveway_motion_sensor_illuminance # day/night band on the graph (card v7)
             entity: climate.annex_thermostat
             humidity_entity: sensor.annex_average_humidity
             outdoor_entity: sensor.driveway_motion_sensor_temperature
@@ -334,34 +368,7 @@ views:
             ranges: [6, 24, 72]
             grid_options:
               columns: full
-      - type: grid
-        cards:
-          - type: heading
-            heading_style: title
-            icon: mdi:sun-thermometer-outline
-            heading: Decking Porch Light
-          - type: tile
-            grid_options:
-              rows: auto
-              columns: full
-            entity: light.driveway_floodlight
-            name: Garden Decking
-            icon: mdi:shovel
-            vertical: false
-            features:
-              - type: light-color-favorites
-            features_position: bottom
-      - type: grid
-        cards:
-          - type: heading
-            heading: Sonos
-            heading_style: title
-            icon: mdi:speaker-wireless
-          - type: media-control
-            entity: media_player.annex
-            grid_options:
-              columns: full
-              rows: 3
+            light_entity: sensor.driveway_motion_sensor_illuminance # day/night band on the graph (card v7)
     icon: mdi:home-floor-a
     cards: []
   - type: sections
@@ -390,15 +397,15 @@ views:
               - binary_sensor.parking_motion
               - binary_sensor.parking_person_detected
               - binary_sensor.parking_vehicle_detected
-            lights:
-              - entity: light.driveway_floodlight
-                name: Floodlight
             camera_entity: camera.parking_high_resolution_channel
             title: Car Park Motion Detection
             hours: 24
             url: https://cloud-key.mothership.sm4rt.io/protect/
             grid_options:
               columns: full
+            lights:
+              - entity: light.driveway_floodlight
+                name: Floodlight
           - type: tile
             grid_options:
               rows: 2
@@ -415,13 +422,13 @@ views:
         cards:
           - type: custom:motion-activity-card
             entity: binary_sensor.back_gate_person_detected
-            lights:
-              - entity: light.alleyway
-                name: Alleyway light
             camera_entity: camera.back_gate_high_resolution_channel
             title: Back Gate Motion Detection
             hours: 24
             url: https://cloud-key.mothership.sm4rt.io/protect/
             grid_options:
               columns: full
+            lights:
+              - entity: light.alleyway
+                name: Alleyway light
     cards: []
