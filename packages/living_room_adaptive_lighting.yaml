@@ -30,8 +30,9 @@
 # (17 Dec 2026, entry 01MA331X7CYAFKPPTAKN0728P0) and these are its options.
 # Change them in Settings → Devices & services → Adaptive Lighting →
 # Living Room → Configure, and update this list to match.
-#   lights: the 8 bulbs (light.living_room_<half>_<spot>_downlight) and
-#           light.living_room_floor_lamp, as bulbs not groups
+#   lights: the 8 bulbs (light.living_room_<half>_<spot>_downlight), as bulbs
+#           not groups. light.living_room_floor_lamp moved to the Library on
+#           1 Jan 2027 and must be taken out of the list there.
 #   min_brightness 25, max_brightness 100, min_color_temp 2200, max_color_temp 4000
 #   sleep_brightness 5, sleep_color_temp 2200, sleep_transition 10
 #   min_sunset_time 18:00:00, max_sunrise_time 07:00:00

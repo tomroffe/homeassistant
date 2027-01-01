@@ -14,9 +14,9 @@
 # Each group is on while any bulb in it is on; brightness / colour temperature
 # go to every bulb in it.
 #
-# The filament floor lamp (light.living_room_floor_lamp) and the Christmas
-# tree plug (switch.christmas_tree) aren't downlights, so they're in none of
-# these groups; Off on the remote and on the dashboard turns them off too.
+# The standing lamp (light.standing_lamp) and the lamp on the smart plug
+# (switch.christmas_tree) aren't downlights, so they're in none of these
+# groups; Off on the remote and on the dashboard turns them off too.
 #
 # All three groups have the Living Room area (set in the entity registry,
 # 17 Dec 2026), so the lighting card shows Living Room Downlights as the room

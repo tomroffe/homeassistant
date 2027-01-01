@@ -451,7 +451,9 @@ class LightingCard extends HTMLElement {
           // downlights over Front / Rear); otherwise the Hue room, or the one named after the area
           const score = (g) =>
             (h.states[g].attributes.hue_type === "room" ? 2 : 0) + (lc(fname(g)) === lc(areas[aid].name) ? 1 : 0);
-          const better = covers(gid, r.group) || (!covers(r.group, gid) && score(gid) > score(r.group));
+          // A tie goes to the one with more bulbs, so an unrelated lamp group can't take the header
+          const beats = score(gid) - score(r.group) || leavesOf(gid).length - leavesOf(r.group).length;
+          const better = covers(gid, r.group) || (!covers(r.group, gid) && beats > 0);
           if (better) {
             r.tiles.push(r.group);
             r.group = gid;

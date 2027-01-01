@@ -35,6 +35,7 @@ views:
           - switch.christmas_lights
           - switch.kitchen_smart_socket
           - switch.library_christmas_star_light
+          # Not a Christmas light any more: it powers a lamp in the Living Room
           - switch.christmas_tree
         # Not lights anyone wants here. The Hue bridge's "Living Room" room has
         # none of the Living Room's lights (they're all on ZHA), so its 13
@@ -44,20 +45,24 @@ views:
         exclude: &exclude
           - scene.living_room_*
           - light.kitchen_samsung_dryer_da_wm_tp1_21_common_drum_light
+          # The Hue bridge's "Kitchen" room holds only the standing lamp's bulbs,
+          # and the lamp is in the Living Room now
+          - light.kitchen_kitchen
         # Names and icons, shared by all three tabs. The first two are lights
         # with no area in HA: assign the device an area under Settings →
         # Devices and those lines can go.
         entities: &entities
           light.desk_lamp: { area: annex_office, icon: mdi:desk-lamp }
           light.driveway_floodlight: { area: driveway, icon: mdi:light-flood-down }
-          # Kitchen standing lamp: one tile for its three bulbs
-          # (light.standing_lamp, packages/standing_lamp.yaml)
-          light.standing_lamp: { icon: mdi:floor-lamp }
-          light.top_standing_lamp: { hide: true }
-          light.middle_standing_lamp: { hide: true }
-          light.bottom_standing_lamp: { hide: true }
+          # Standing lamp, at the rear of the Living Room: one tile for its three
+          # bulbs (light.standing_lamp, packages/standing_lamp.yaml). `area` here
+          # and on the floor lamp wins over the area set in HA.
+          light.standing_lamp: { area: living_room, name: Rear Standing Lamp, icon: mdi:floor-lamp }
+          light.top_standing_lamp: { area: living_room, hide: true }
+          light.middle_standing_lamp: { area: living_room, hide: true }
+          light.bottom_standing_lamp: { area: living_room, hide: true }
           # Living Room: header = all downlights (light.living_room_downlights),
-          # tiles = Front, Rear, Floor Lamp, Christmas Tree. The eight bulbs are
+          # tiles = Front, Rear, Rear Standing Lamp, Lamp. The eight bulbs are
           # in the Front / Rear sheets (packages/living_room_downlights.yaml).
           light.living_room_front_downlights: { name: Front, icon: mdi:ceiling-light-multiple }
           light.living_room_rear_downlights: { name: Rear, icon: mdi:ceiling-light-multiple }
@@ -69,8 +74,10 @@ views:
           light.living_room_rear_front_right_downlight: { hide: true }
           light.living_room_rear_back_left_downlight: { hide: true }
           light.living_room_rear_back_right_downlight: { hide: true }
-          light.living_room_floor_lamp: { name: Floor Lamp, icon: mdi:floor-lamp }
-          switch.christmas_tree: { name: Christmas Tree, icon: mdi:pine-tree }
+          # In the Library since 1 Jan 2027, despite its entity ID
+          light.living_room_floor_lamp: { area: library, name: Floor Lamp, icon: mdi:floor-lamp }
+          # Smart plug that used to power the Christmas tree, now an ordinary lamp
+          switch.christmas_tree: { name: Lamp, icon: mdi:lamp }
           switch.christmas_lights: { name: Christmas Lights, icon: mdi:string-lights }
           switch.kitchen_smart_socket: { name: Christmas Star, icon: mdi:star-outline }
           switch.library_christmas_star_light: { name: Christmas Star, icon: mdi:star-outline }

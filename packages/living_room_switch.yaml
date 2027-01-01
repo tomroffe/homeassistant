@@ -1,4 +1,4 @@
-# Living Room switch  (v4)
+# Living Room switch  (v5)
 # Save as /config/packages/living_room_switch.yaml
 # Requires packages/living_room_downlights.yaml (the three light groups).
 # Requires in configuration.yaml (already there for hive_call_for_heat):
@@ -10,8 +10,9 @@
 #   On:  all the downlights on, at once, at the level for the time of day
 #     (Adaptive Lighting, packages/living_room_adaptive_lighting.yaml). Pressed
 #     while they're on in a scene you chose, it hands them back to Auto.
-#   Off: everything off, at once: the downlights, the floor lamp and the
-#     Christmas tree plug (the same as Off on the dashboard's Living Room header)
+#   Off: everything off, at once: the downlights, the standing lamp and the
+#     lamp on the smart plug (switch.christmas_tree, which used to power the
+#     tree). The same as Off on the dashboard's Living Room header.
 #   Right / Left: next / previous scene (Auto → Relax → Read → Bright →
 #     Night, and round again), set on whichever downlights are on. If none
 #     are on, it turns all of them on in that scene. Auto = time of day; any
@@ -107,13 +108,13 @@ automation:
                 target:
                   entity_id: light.living_room_downlights
         else:
-          # homeassistant.turn_off, because the tree is a switch, not a light
+          # homeassistant.turn_off, because the lamp's plug is a switch, not a light
           - action: homeassistant.turn_off
             continue_on_error: true
             target:
               entity_id:
                 - light.living_room_downlights
-                - light.living_room_floor_lamp
+                - light.standing_lamp
                 - switch.christmas_tree
 
   - id: living_room_switch_scene_buttons
