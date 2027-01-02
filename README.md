@@ -52,6 +52,7 @@ MEMORY.md     background, decisions and gotchas
 | Fuel prices | `cards/fuel-prices-card.js` | `/local/fuel-prices-card.js?v=1` | `dashboards/fuel-dashboard.yaml` | Fuel Prices (HACS, `fuel_prices`) |
 | Pi load balancer | `cards/pi-load-balancer-card.js` | `/local/pi-load-balancer-card.js?v=1` | `dashboards/pi-dashboard.yaml` | `packages/pi_load_balancer.yaml` |
 | Pi topology | `cards/pi-topology-card.js` | `/local/pi-topology-card.js?v=1` | `dashboards/pi-dashboard.yaml` | `packages/pi_load_balancer.yaml` (v2) |
+| Mail server | `cards/mail-server-card.js` | `/local/mail-server-card.js?v=1` | `dashboards/pi-dashboard.yaml` | `packages/pi_load_balancer.yaml` (v3) |
 
 | Package | File | What it does |
 |---|---|---|
@@ -66,7 +67,7 @@ MEMORY.md     background, decisions and gotchas
 | Living Room adaptive lighting | `packages/living_room_adaptive_lighting.yaml` | Time-of-day brightness and warmth for the Living Room (Adaptive Lighting integration, set up in the UI; the file lists its settings): 100 % / 4000 K by day, warmer from 16:00 and dimmer from 17:00 in winter, night mode 5 % / 2200 K from 22:00 to 06:00 |
 | Living Room wall switch | `packages/living_room_wall_switch.yaml` | Two-gang Sonoff MINI-ZB2GS in detach relay mode: every flip of rocker 1 toggles Front, rocker 2 toggles Rear |
 | Annex garden light switch | `packages/annex_garden_light_switch.yaml` | The Annex garden wall switch (Sonoff ZBMINIR2 in detach relay mode) toggles the Hue bulb `light.annex_garden_light` |
-| Pi load balancer | `packages/pi_load_balancer.yaml` | Sensors and phone alerts for the two Raspberry Pis that serve the roffe.uk sites |
+| Pi load balancer | `packages/pi_load_balancer.yaml` | Sensors and phone alerts for the two Raspberry Pis that serve the roffe.uk sites and mail |
 
 ## Requirements
 
@@ -538,6 +539,24 @@ type: custom:pi-topology-card
 # database_sites: [herkules, mini-coaching]   # sites that use PostgreSQL
 ```
 
+### Mail server (`custom:mail-server-card`)
+
+The roffe.uk mail server, which runs on one of the Pis. A status line in plain English, a
+chip per service, messages received and sent, failed deliveries that are being retried,
+spam put in Junk or refused, and failed logins. The graph shows messages per hour.
+Orange numbers need a look: many retries mean mail cannot get out, many failed logins
+mean someone is guessing passwords.
+
+```yaml
+type: custom:mail-server-card
+url: https://mothership.roffe.uk/account   # optional link to the account page
+# title: Mail              # false hides it
+# hours: 24
+# ranges: [6, 24, 72]
+```
+
+"Received" includes Junk. The spam numbers cover mail from outside only.
+
 ## Dashboards
 
 | File | How to use it |
@@ -623,10 +642,11 @@ of the wall switch makes Zigbee2MQTT publish `toggle` on
 - Install as in [Installing a package](#installing-a-package), then reload Automations
   (no restart needed).
 
-### `packages/pi_load_balancer.yaml` (v2)
+### `packages/pi_load_balancer.yaml` (v3)
 
 Reads the metrics the Pis already keep (VictoriaMetrics, set up by the `household-infra`
-repo), with one request a minute to each Pi and one for what they share.
+repo), with one request a minute to each Pi, one for what they share and one for mail.
+The mail numbers are unavailable while the mail server does not answer.
 
 - In pfSense, allow Home Assistant (192.168.252.9) to reach 192.168.254.11 and
   192.168.254.12 on TCP 8428.

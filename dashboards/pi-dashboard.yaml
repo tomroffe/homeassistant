@@ -4,7 +4,8 @@
 # → three dots → Raw configuration editor → replace everything with this.
 #
 # Needs packages/pi_load_balancer.yaml and the resources
-# /local/pi-load-balancer-card.js?v=1 and /local/pi-topology-card.js?v=1.
+# /local/pi-load-balancer-card.js?v=1, /local/pi-topology-card.js?v=1 and
+# /local/mail-server-card.js?v=1.
 
 title: Load balancer
 views:
@@ -51,7 +52,38 @@ views:
             entity: sensor.ziggy_disk
             name: Ziggy disk used
       - type: grid
+        cards:
+          - type: custom:mail-server-card
+            url: https://mothership.roffe.uk/account
+      - type: grid
+        cards:
+          - type: heading
+            heading: Mail
+            icon: mdi:email-outline
+          - type: history-graph
+            hours_to_show: 72
+            grid_options: { columns: full }
+            entities:
+              - entity: binary_sensor.pi_mail_online
+                name: Mail server
+          - type: tile
+            entity: sensor.pi_mail_greylisted
+            name: Asked to try again, 24 h
+          - type: tile
+            entity: sensor.pi_mail_bounced
+            name: Could not be delivered, 24 h
+          - type: tile
+            entity: sensor.pi_mail_bans
+            name: Addresses banned, 24 h
+          - type: tile
+            entity: sensor.pi_mail_imap_sessions
+            name: Mail apps connected
+          - type: tile
+            entity: sensor.pi_mail_size
+            name: Stored mail
+      - type: grid
         column_span: 2
         cards:
           - type: custom:pi-topology-card
             grid_options: { columns: full }
+            database_sites: [herkules, mini-coaching, mail-smtp, mail-submission, mail-imap, mail-web]

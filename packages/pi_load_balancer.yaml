@@ -1,11 +1,11 @@
-# Raspberry Pi load balancer  (v2)
+# Raspberry Pi load balancer  (v3)
 # Save as /config/packages/pi_load_balancer.yaml
 #
 # Sensors and phone alerts for the two Pis (trixy, ziggy) that serve the roffe.uk
 # sites. They come from the monitoring in the household-infra repo: each Pi keeps
 # metrics for both in VictoriaMetrics on port 8428, and one query a minute per Pi
-# fetches everything. Used by cards/pi-load-balancer-card.js and
-# cards/pi-topology-card.js.
+# fetches everything. Used by cards/pi-load-balancer-card.js,
+# cards/pi-topology-card.js and cards/mail-server-card.js.
 #
 # Needs:
 #   1. Home Assistant can reach 192.168.254.11 and .12 on TCP 8428 (pfSense rule).
@@ -331,6 +331,162 @@ rest:
         unique_id: pi_lb_ziggy_pool
         availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'pool') | selectattr('metric.remote_address', 'eq', '192.168.254.12') | list | count > 0 }}"
         value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'pool') | selectattr('metric.remote_address', 'eq', '192.168.254.12') | first).value[1] | float > 0 }}"
+        device_class: connectivity
+
+  # ---- The mail server (Stalwart and Rspamd), on one of the Pis. Its counters do
+  # not exist until something happens, so z stands in for them: 0 while the server
+  # answers, nothing while it does not. Then these sensors are unavailable.
+  - resource_template: >-
+      http://{{ '192.168.254.11' if has_value('sensor.trixy_temperature') else '192.168.254.12' }}:8428/api/v1/query
+    scan_interval: 60
+    timeout: 10
+    params:
+      query: >-
+        WITH (
+        z = 0 * max(up{job="mail"} == 1),
+        day(c) = (sum(increase(c[24h])) or z) + z,
+        hour(c) = (sum(increase(c[1h])) or z) + z
+        )
+        label_set(max by (proxy) (haproxy_backend_status{state="UP",proxy=~"be_mail-.*"}), "m", "service")
+        or label_set(up{job="mail"} == 1, "m", "host")
+        or label_set(hour(stalwart_queue_rescheduled_total), "m", "retries")
+        or label_set((sum(stalwart_imap_active_connections) or z) + z, "m", "imap")
+        or label_set(max(pg_database_size_bytes{datname="stalwart"}) / 1e6, "m", "size")
+        or label_set(day(stalwart_message_ingest_ham_total), "m", "received")
+        or label_set(day(stalwart_delivery_delivered_total), "m", "sent")
+        or label_set(day(stalwart_delivery_dsn_perm_fail_total), "m", "bounced")
+        or label_set(day(rspamd_actions_total{type=~"add header|rewrite subject"}), "m", "junk")
+        or label_set(day(rspamd_actions_total{type="reject"}), "m", "refused")
+        or label_set(day(rspamd_actions_total{type=~"greylist|soft reject"}), "m", "greylisted")
+        or label_set(day(stalwart_auth_failed_total), "m", "failed_logins")
+        or label_set(day({__name__=~"stalwart_security_.*_ban_total"}), "m", "bans")
+        or label_set(hour(stalwart_message_ingest_ham_total), "m", "received_hour")
+        or label_set(hour(stalwart_delivery_delivered_total), "m", "sent_hour")
+        or label_set(hour(rspamd_actions_total{type=~"add header|rewrite subject|reject"}), "m", "spam_hour")
+    sensor:
+      # "imap:1 smtp:1 submission:1 web:1", 1 = HAProxy's health check passes
+      - name: Pi mail services
+        unique_id: pi_lb_mail_services
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'service') | list | count > 0 }}"
+        value_template: >-
+          {% set ns = namespace(out=[]) %}
+          {% for r in value_json.data.result | selectattr('metric.m', 'eq', 'service') | sort(attribute='metric.proxy') %}
+          {% set ns.out = ns.out + [r.metric.proxy | replace('be_mail-', '', 1) ~ ':' ~ r.value[1]] %}
+          {% endfor %}
+          {{ ns.out | join(' ') }}
+        icon: mdi:email-check-outline
+      - name: Pi mail host
+        unique_id: pi_lb_mail_host
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'host') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'host') | first).metric.instance }}"
+        icon: mdi:raspberry-pi
+      # Failed deliveries in the last hour, which are tried again. Stalwart does not
+      # say how many messages are waiting.
+      - name: Pi mail retries
+        unique_id: pi_lb_mail_retries
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'retries') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'retries') | first).value[1] | float | round(0) | int }}"
+        unit_of_measurement: attempts
+        state_class: measurement
+        icon: mdi:email-fast-outline
+      # From here to bans: in the last 24 hours
+      - name: Pi mail received
+        unique_id: pi_lb_mail_received
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'received') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'received') | first).value[1] | float | round(0) | int }}"
+        unit_of_measurement: messages
+        state_class: measurement
+        icon: mdi:email-arrow-left-outline
+      - name: Pi mail sent
+        unique_id: pi_lb_mail_sent
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'sent') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'sent') | first).value[1] | float | round(0) | int }}"
+        unit_of_measurement: messages
+        state_class: measurement
+        icon: mdi:email-arrow-right-outline
+      - name: Pi mail bounced
+        unique_id: pi_lb_mail_bounced
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'bounced') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'bounced') | first).value[1] | float | round(0) | int }}"
+        unit_of_measurement: messages
+        state_class: measurement
+        icon: mdi:email-remove-outline
+      - name: Pi mail junk
+        unique_id: pi_lb_mail_junk
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'junk') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'junk') | first).value[1] | float | round(0) | int }}"
+        unit_of_measurement: messages
+        state_class: measurement
+        icon: mdi:email-alert-outline
+      - name: Pi mail refused
+        unique_id: pi_lb_mail_refused
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'refused') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'refused') | first).value[1] | float | round(0) | int }}"
+        unit_of_measurement: messages
+        state_class: measurement
+        icon: mdi:email-off-outline
+      - name: Pi mail greylisted
+        unique_id: pi_lb_mail_greylisted
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'greylisted') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'greylisted') | first).value[1] | float | round(0) | int }}"
+        unit_of_measurement: messages
+        state_class: measurement
+        icon: mdi:email-sync-outline
+      - name: Pi mail failed logins
+        unique_id: pi_lb_mail_failed_logins
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'failed_logins') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'failed_logins') | first).value[1] | float | round(0) | int }}"
+        unit_of_measurement: logins
+        state_class: measurement
+        icon: mdi:lock-alert-outline
+      - name: Pi mail bans
+        unique_id: pi_lb_mail_bans
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'bans') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'bans') | first).value[1] | float | round(0) | int }}"
+        unit_of_measurement: addresses
+        state_class: measurement
+        icon: mdi:cancel
+      - name: Pi mail received per hour
+        unique_id: pi_lb_mail_received_hour
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'received_hour') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'received_hour') | first).value[1] | float | round(0) | int }}"
+        unit_of_measurement: messages
+        state_class: measurement
+        icon: mdi:email-arrow-left-outline
+      - name: Pi mail sent per hour
+        unique_id: pi_lb_mail_sent_hour
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'sent_hour') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'sent_hour') | first).value[1] | float | round(0) | int }}"
+        unit_of_measurement: messages
+        state_class: measurement
+        icon: mdi:email-arrow-right-outline
+      - name: Pi mail spam per hour
+        unique_id: pi_lb_mail_spam_hour
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'spam_hour') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'spam_hour') | first).value[1] | float | round(0) | int }}"
+        unit_of_measurement: messages
+        state_class: measurement
+        icon: mdi:email-alert-outline
+      - name: Pi mail IMAP sessions
+        unique_id: pi_lb_mail_imap
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'imap') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'imap') | first).value[1] | float | round(0) | int }}"
+        unit_of_measurement: sessions
+        state_class: measurement
+        icon: mdi:cellphone-link
+      - name: Pi mail size
+        unique_id: pi_lb_mail_size
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'size') | list | count > 0 }}"
+        value_template: "{{ (value_json.data.result | selectattr('metric.m', 'eq', 'size') | first).value[1] | float | round(0) | int }}"
+        device_class: data_size
+        unit_of_measurement: MB
+        state_class: measurement
+    binary_sensor:
+      # On = every port of the mail server answers
+      - name: Pi mail online
+        unique_id: pi_lb_mail_online
+        availability: "{{ value_json is defined and value_json.data.result | selectattr('metric.m', 'eq', 'service') | list | count > 0 }}"
+        value_template: "{{ value_json.data.result | selectattr('metric.m', 'eq', 'service') | rejectattr('value.1', 'eq', '1') | list | count == 0 }}"
         device_class: connectivity
 
 template:

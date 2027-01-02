@@ -56,10 +56,11 @@ Keep README.md's tables (versions, resource URLs) in step with the table below.
 | `cards/fuel-prices-card.js` | `/config/www/` | `/local/fuel-prices-card.js?v=1` | v1 (deployed 6 Dec 2026 with the resource and the Fuel dashboard) |
 | `cards/pi-load-balancer-card.js` | `/config/www/` | `/local/pi-load-balancer-card.js?v=1` | v1 (deployed 30 Dec 2026 with the resource and the Load balancer dashboard) |
 | `cards/pi-topology-card.js` | `/config/www/` | `/local/pi-topology-card.js?v=1` | v1 (deployed 30 Dec 2026): live diagram, Cloudflare → pfSense → IPVS → HAProxy → sites → PostgreSQL |
+| `cards/mail-server-card.js` | `/config/www/` | `/local/mail-server-card.js?v=1` | v1 (written 2 Jan 2027, **not deployed yet**) |
 | `floorplan/house.svg`, `floorplan/house.css` | `/config/www/floorplan/` | n/a (loaded with `cache: false`) | v1 (deployed 12 Dec 2026) |
 | `dashboards/floorplan-dashboard.yaml` | Floorplan dashboard (`dashboard-floorplan`) → Raw configuration editor | n/a | v1 (created over the WebSocket API 12 Dec 2026) |
 | `dashboards/fuel-dashboard.yaml` | Fuel dashboard (`dashboard-fuel`) → Raw configuration editor | n/a | current (created over the WebSocket API 6 Dec 2026) |
-| `dashboards/pi-dashboard.yaml` | Load balancer dashboard (`dashboard-pis`) → Raw configuration editor | n/a | v2 (created over the WebSocket API 30 Dec 2026; topology section added the same day) |
+| `dashboards/pi-dashboard.yaml` | Load balancer dashboard (`dashboard-pis`) → Raw configuration editor | n/a | v3 (v2 created over the WebSocket API 30 Dec 2026; v3 adds the Mail section, written 2 Jan 2027, **not deployed yet**) |
 | `dashboards/main-dashboard.yaml` | Main dashboard → Raw configuration editor | n/a | current (copied from HA 9 Nov 2026) |
 | `dashboards/lighting-dashboard.yaml` | Lighting dashboard → Raw configuration editor | n/a | current |
 | `dashboards/dehumidifier-card.yaml` | Card YAML for the landing dehumidifier | n/a | current |
@@ -74,7 +75,7 @@ Keep README.md's tables (versions, resource URLs) in step with the table below.
 | `packages/annex_garden_light_switch.yaml` | `/config/packages/` | n/a (package) | v1 (installed 30 Nov 2026): Sonoff ZBMINIR2 "Annex Garden Light Switch" (Z2M, `0x6ce4a4fffe5cc3ab`) in detach relay mode + edge trigger; MQTT trigger on `zigbee2mqtt/Annex Garden Light Switch/action` payload `toggle` → `light.toggle light.annex_garden_light`, or relay back on if it's off. Tested end to end with simulated MQTT publishes |
 | `packages/living_room_downlights.yaml`, `living_room_switch.yaml`, `living_room_wall_switch.yaml`, `christmas_lights.yaml`, `living_room_adaptive_lighting.yaml` | `/config/packages/` | n/a (package) | v2 / v4 / v4 / v2 / v1 (deployed 17 Dec 2026; earlier copies in `/root/*.bak-20261217` and `/root/*.bak-v3` on the Pi) |
 | `packages/annex_climate.yaml` | `/config/packages/` | n/a (package) | v1 (installed 27 Nov 2026): `sensor.annex_average_temperature` / `_humidity`, mean of Annex Office + Annex Bedroom SNZB-02D, for the second climate overview card ("Annex inside") on the House view. Each climate card compares with its own building's outdoor sensor: house card `outside: sensor.nexus_th_4_temperature`, annex card `outside: sensor.driveway_motion_sensor_temperature` (both use the driveway sensor for light) |
-| `packages/pi_load_balancer.yaml` | `/config/packages/` | n/a (package) | v2 (installed 30 Dec 2026; new REST sensors only need `rest.reload`; its webhook IDs are in `/config/secrets.yaml`, with a git-ignored copy in this repo's `secrets.yaml`): REST sensors from VictoriaMetrics on the Pis (repo `household-infra`), webhook alerts and heartbeat. Uses `!secret`, so `yaml.safe_load` needs a constructor for it |
+| `packages/pi_load_balancer.yaml` | `/config/packages/` | n/a (package) | v3 (v2 installed 30 Dec 2026; v3 adds the mail sensors, written 2 Jan 2027, **not deployed yet**; new REST sensors only need `rest.reload`; its webhook IDs are in `/config/secrets.yaml`, with a git-ignored copy in this repo's `secrets.yaml`): REST sensors from VictoriaMetrics on the Pis (repo `household-infra`), webhook alerts and heartbeat. Uses `!secret`, so `yaml.safe_load` needs a constructor for it |
 
 Resources are added in **Settings → Dashboards → ⋮ → Resources**, type **JavaScript module**. Always change the `?v=` number after replacing a file, or browsers and the phone app keep the old cached copy.
 
@@ -296,7 +297,7 @@ For the **Fuel Prices** integration (HACS, domain `fuel_prices`, config entry `0
 - Car park: `camera.parking_high_resolution_channel`, `binary_sensor.parking_motion`, `_person_detected`, `_vehicle_detected`, plus the floodlight tile
 - Back gate: `camera.back_gate_high_resolution_channel`, `binary_sensor.back_gate_person_detected`
 
-**Load balancer dashboard** (URL `dashboard-pis`, from `pi-dashboard.yaml`, created 30 Dec 2026): `pi-load-balancer-card` | 72 h availability history, SD card tiles | `pi-topology-card` across the full width.
+**Load balancer dashboard** (URL `dashboard-pis`, from `pi-dashboard.yaml`, created 30 Dec 2026): `pi-load-balancer-card` | 72 h availability history, SD card tiles | `mail-server-card` | mail tiles | `pi-topology-card` across the full width.
 
 ---
 
@@ -312,6 +313,7 @@ For the **Fuel Prices** integration (HACS, domain `fuel_prices`, config entry `0
 - **Dew point from the inside temperature** on the overview, and the room's own temperature in room panels.
 - **Two outdoor sensors, compared rather than averaged.** The house sensor (Nexus-TH) and annex sensor (parking) read differently because of where they're mounted (wall warmth, sun, shelter), so the outdoor sensors card shows both and their bias against Google rather than merging them. The weather card keeps Google as the hero by default so feels-like, high/low and the graph stay consistent.
 - **Pi load balancer: each Pi is asked about itself**, so its sensors go unavailable with it and `binary_sensor.<pi>_online` is just "has a temperature". Shared values (sites, database, alerts) come from Trixy, or from Ziggy while `sensor.trixy_temperature` is unavailable. Sites travel as one string (`herkules:1 …`) because REST sensors can't build list attributes.
+- **Mail numbers: 0 and "no answer" are kept apart.** Stalwart's counters do not exist until something happens, so the query adds a 0 while the server answers (`z`), and the sensors go unavailable when it does not. Stalwart does not publish its queue length, hence `sensor.pi_mail_retries`.
 
 ## 7. Gotchas already hit
 
